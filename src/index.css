@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-atlantico: #05385A;
+  --color-oceano: #1D7C8C;
+  --color-mare: #23909A;
+  --color-areia: #CFAC6A;
+  --color-creme: #F7F4EE;
+  --color-nevoa: #7EA2B1;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", ui-serif, Georgia, serif;
+}
+
+html, body, #root { min-height: 100%; }
+body { background: var(--color-creme); color: #0f2433; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
