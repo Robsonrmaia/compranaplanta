@@ -6,7 +6,7 @@ import { Marca } from '../Marca';
 type Empreendimento = {
   id: string; slug: string; status: string; nome: string; construtora: string;
   cidade: string; bairro: string; fase: string; previsaoEntrega: string;
-  unidades: number; unidadesDisponiveis: number;
+  unidades: number | null; unidadesDisponiveis: number | null;
 };
 
 export default function AdminHome({ aoSair }: { aoSair: () => void }) {
@@ -72,7 +72,7 @@ export default function AdminHome({ aoSair }: { aoSair: () => void }) {
               <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
                 {e.fase && <span className="rounded-md bg-creme px-2 py-1">{e.fase}</span>}
                 {e.previsaoEntrega && <span className="rounded-md bg-creme px-2 py-1">Entrega {e.previsaoEntrega}</span>}
-                <span className="rounded-md bg-creme px-2 py-1">{e.unidades ? `${e.unidadesDisponiveis}/${e.unidades} unidades disponíveis` : 'Sem tabela de unidades'}</span>
+                <span className="rounded-md bg-creme px-2 py-1">{e.unidades === null ? 'Unidades não carregadas' : e.unidades ? `${e.unidadesDisponiveis}/${e.unidades} unidades disponíveis` : 'Sem tabela de unidades'}</span>
               </div>
             </li>
           ))}

@@ -19,21 +19,30 @@ async function handler(req: any, res: any) {
 
   const ids = (lancamentos || []).map((l: any) => l.id).filter(Boolean);
   const porLancamento = new Map<string, { disponivel: boolean | null }[]>();
-  if (ids.length) {
+  let unidadesOk = true;
+  // Lê todas as unidades em páginas com ordem estável (sem teto silencioso).
+  const PAGINA = 1000;
+  for (let inicio = 0; ids.length; inicio += PAGINA) {
     const { data: unidades, error: erroUnidades } = await supabase
       .from('lancamento_unidades')
-      .select('lancamento_id, disponivel')
+      .select('id, lancamento_id, disponivel')
       .in('lancamento_id', ids)
-      .limit(10000);
-    if (erroUnidades) console.warn('[empreendimentos] unidades', erroUnidades.message);
+      .order('id', { ascending: true })
+      .range(inicio, inicio + PAGINA - 1);
+    if (erroUnidades) {
+      console.warn('[empreendimentos] unidades', erroUnidades.message);
+      unidadesOk = false;
+      break;
+    }
     for (const u of unidades || []) {
       const lista = porLancamento.get(u.lancamento_id) || [];
       lista.push({ disponivel: u.disponivel });
       porLancamento.set(u.lancamento_id, lista);
     }
+    if (!unidades || unidades.length < PAGINA) break;
   }
 
-  const lista = ordenarEmpreendimentos((lancamentos || []).map((l: any) => normalizarEmpreendimento(l, porLancamento.get(l.id))));
+  const lista = ordenarEmpreendimentos((lancamentos || []).map((l: any) => normalizarEmpreendimento(l, unidadesOk ? (porLancamento.get(l.id) || []) : null)));
   return res.status(200).json({ success: true, empreendimentos: lista });
 }
 

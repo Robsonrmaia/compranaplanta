@@ -28,3 +28,9 @@ test('publicados primeiro, depois por nome', () => {
   ]);
   assert.deepEqual(lista.map((e) => e.nome), ['Beta', 'Zeta', 'Alfa']);
 });
+
+test('falha ao ler unidades vira null, não zero', () => {
+  const e = normalizarEmpreendimento({ id: 'c', slug: 'x', status: 'publicado', ficha: {} }, null);
+  assert.equal(e.unidades, null);
+  assert.equal(e.unidadesDisponiveis, null);
+});

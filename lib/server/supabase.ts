@@ -11,3 +11,6 @@ export const getServerSupabase = (): SupabaseClient => {
   client = createClient(url.replace(/\/+$/, ''), key, { auth: { persistSession: false, autoRefreshToken: false } });
   return client;
 };
+
+/** Somente para testes automatizados. */
+export const __definirParaTestes = (fake: unknown) => { client = fake as SupabaseClient; };
