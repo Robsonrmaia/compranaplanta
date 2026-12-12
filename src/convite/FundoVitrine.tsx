@@ -35,7 +35,8 @@ export function FundoVitrine({ slides }: { slides: Slide[] }) {
   const { scrollY } = useScroll();
   const rolagem = useTransform(scrollY, [0, 1200], [0, -140]);
   const x = useTransform(sx, (v) => v * -28);
-  const y = useTransform([sy, rolagem], ([a, b]: number[]) => a * -28 + b);
+  // Com "reduzir movimento" o fundo fica parado também na rolagem.
+  const y = useTransform([sy, rolagem], ([a, b]: number[]) => (reduzir ? 0 : a * -28 + b));
   const xOrbe = useTransform(sx, (v) => v * 46);
   const yOrbe = useTransform(sy, (v) => v * 46);
 
