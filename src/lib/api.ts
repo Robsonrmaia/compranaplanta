@@ -4,7 +4,7 @@ let csrfToken: string | null = null;
 export const definirCsrf = (token: string | null) => { csrfToken = token; };
 
 export class ErroApi extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 
 export async function api<T = any>(caminho: string, opcoes: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
@@ -22,7 +22,7 @@ export async function api<T = any>(caminho: string, opcoes: { method?: 'GET' | '
   });
   const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok || dados?.success === false) {
-    throw new ErroApi(dados?.error || `Falha na requisição (${resposta.status}).`, resposta.status);
+    throw new ErroApi(dados?.error || `Falha na requisição (${resposta.status}).`, resposta.status, typeof dados?.code === 'string' ? dados.code : undefined);
   }
   return dados as T;
 }

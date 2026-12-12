@@ -103,7 +103,7 @@ export const rota = (handler: (req: any, res: any) => Promise<any> | any, opcoes
   try {
     return await handler(req, res);
   } catch (error: any) {
-    logErro('rota', error);
-    return res.status(500).json({ success: false, error: 'Erro interno.' });
+    const diagnostico = logErro('rota', error);
+    return res.status(500).json({ success: false, error: 'Erro interno.', diagnostico });
   }
 };

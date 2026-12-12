@@ -25,16 +25,16 @@ async function handler(req: any, res: any) {
       res.setHeader('Retry-After', String(Math.max(1, consumo.retryAfter)));
       return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
     }
-  } catch {
-    logErro('convite limitador indisponivel');
-    return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.' });
+  } catch (e) {
+    const diagnostico = logErro('convite limitador', e);
+    return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.', diagnostico });
   }
 
   const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashToken(token) });
   if (error) {
     if (tabelasPendentes(error)) return res.status(503).json({ success: false, error: 'Convite indisponível no momento.' });
-    logErro('convite abrir', error);
-    return res.status(502).json({ success: false, error: 'Não foi possível abrir o convite.' });
+    const diagnostico = logErro('convite abrir', error);
+    return res.status(502).json({ success: false, error: 'Não foi possível abrir o convite.', diagnostico });
   }
   const c = Array.isArray(data) ? data[0] : data;
   if (!c?.expira_em) return res.status(404).json(INDISPONIVEL);

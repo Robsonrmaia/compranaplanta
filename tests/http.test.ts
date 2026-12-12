@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { lerCorpoJson, rota } from '../lib/server/http.js';
 import { fakeRes } from './helpers.js';
-import { mensagemSegura } from '../lib/server/log.js';
+import { codigoSeguro, logErro } from '../lib/server/log.js';
 
 const JSON_CT = { 'content-type': 'application/json' };
 /** Requisição como fluxo, sem Content-Length (transferência em partes). */
@@ -61,7 +61,31 @@ test('rota: erro interno não vaza detalhes e o log sai sem dados pessoais', asy
   assert.ok(log.includes('22P02'));
 });
 
-test('mensagemSegura tira valores entre aspas, detalhes de chave e números longos', () => {
-  const m = mensagemSegura({ code: '23505', message: 'duplicate key (cliente_whatsapp)=(5573998167532) "Ana"' });
-  assert.equal(m.includes('5573998167532') || m.includes('Ana'), false);
+test('log só com contexto, código validado e diagnóstico: nenhuma mensagem original', () => {
+  const registros: string[] = [];
+  const original = console.error;
+  console.error = (...a: unknown[]) => { registros.push(a.map(String).join(' ')); };
+  let id = '';
+  try {
+    id = logErro('vendas criar', { code: '23505', message: 'duplicate key (cliente_whatsapp)=(5573998167532) "Ana" ana@x.com', details: 'Key (cpf)=(12345678900)', hint: 'tok_AbCdEfGhIjKlMnOpQrStUvWx' });
+    logErro('rota', new Error('Maria Souza 5573998167532'));
+    logErro('contexto inventado' as any, { code: 'Maria Souza' });
+  } finally { console.error = original; }
+  const linhas = registros.map((r) => JSON.parse(r));
+  assert.deepEqual(Object.keys(linhas[0]).sort(), ['codigo', 'ctx', 'diagnostico']);
+  assert.equal(linhas[0].codigo, '23505');
+  assert.equal(linhas[0].diagnostico, id);
+  assert.match(id, /^[0-9a-f]{12}$/);
+  assert.equal(linhas[1].codigo, 'sem_codigo');
+  assert.equal(linhas[2].ctx, 'outro');
+  assert.equal(linhas[2].codigo, 'outro');
+  const tudo = registros.join('\n');
+  for (const proibido of ['Ana', 'Maria', '5573998167532', '12345678900', 'ana@x.com', 'AbCdEf']) assert.ok(!tudo.includes(proibido), proibido);
+});
+
+test('codigoSeguro aceita só SQLSTATE e códigos do PostgREST', () => {
+  assert.equal(codigoSeguro({ code: 'CN002' }), 'CN002');
+  assert.equal(codigoSeguro({ code: 'PGRST202' }), 'PGRST202');
+  assert.equal(codigoSeguro({ code: '<script>' }), 'outro');
+  assert.equal(codigoSeguro({}), 'sem_codigo');
 });

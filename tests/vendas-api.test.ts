@@ -20,6 +20,9 @@ const fake = criarFake(({ tabela, ops, terminal }) => {
   if (tabela === 'lancamento_unidades') return { data: eq('lancamento_id') === L1 && eq('id') === U1 ? { id: U1, unidade: '302', tipologia: '2 quartos' } : null, error: null };
   if (tabela === 'lancamentos') return { data: eq('id') === L1 ? { id: L1, slug: 'areias', ficha: { nome: 'Residencial Areias do Sul' } } : null, error: null };
   if (tabela === 'compra_vendas' && terminal === 'lista') return vendasErro ? { data: null, error: vendasErro } : { data: [], error: null };
+  if (tabela === 'compra_vendas' && terminal === 'maybeSingle') return eq('chave_idempotencia') === K1
+    ? { data: { id: V1, cliente_nome: 'Mariana Souza', cliente_whatsapp: null, status: 'aguardando_cliente', compra_convites: [] }, error: null }
+    : { data: null, error: null };
   if (tabela === 'compra_vendas' && terminal === 'single') return vendasErro ? { data: null, error: vendasErro } : { data: { id: V1 }, error: null };
   if (tabela === 'compra_vendas') return { data: { id: V1, status: 'aguardando_cliente' }, error: null };
   if (tabela === 'compra_convites') return { data: null, error: null };
@@ -93,13 +96,33 @@ test('criar venda: uma única RPC atômica, WhatsApp normalizado e só o hash do
   assert.equal(res.body.reaproveitada, false);
 });
 
-test('repetição do mesmo envio: 200, mesma venda, link novo', async () => {
+test('repetição do mesmo envio: 200, mesma venda e nenhum link novo', async () => {
   reaproveitada = true;
   const res = fakeRes();
   await handler(post(criarBody()), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.vendaId, V1);
   assert.equal(res.body.reaproveitada, true);
+  assert.equal(res.body.link, null);
+  assert.equal(res.body.linkAtivo, true);
+  assert.equal(fake.chamadas.length, 1);
+});
+
+test('consultar envio pendente: acha a venda pela chave, sem criar nada', async () => {
+  let res = fakeRes();
+  await handler(post({ action: 'consultar_envio', chaveIdempotencia: K1, lancamentoId: L1 }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.encontrada, true);
+  assert.equal(res.body.vendaId, V1);
+  assert.equal(fake.chamadas.some((c) => c.rpc), false);
+  const filtros = fake.chamadas.filter((c) => c.op === 'eq').map((c) => c.args);
+  assert.deepEqual(filtros, [['chave_idempotencia', K1], ['lancamento_id', L1]]);
+  res = fakeRes();
+  await handler(post({ action: 'consultar_envio', chaveIdempotencia: '66666666-6666-4666-8666-666666666666', lancamentoId: L1 }), res);
+  assert.equal(res.body.encontrada, false);
+  res = fakeRes();
+  await handler(post({ action: 'consultar_envio', chaveIdempotencia: 'x', lancamentoId: L1 }), res);
+  assert.equal(res.statusCode, 400);
 });
 
 test('sem chave de idempotência ou com campo estranho: 400 sem tocar no banco', async () => {
@@ -119,6 +142,7 @@ test('erros da RPC viram respostas claras', async () => {
     await handler(post(criarBody()), res);
     assert.equal(res.statusCode, status, code);
     assert.ok(!JSON.stringify(res.body).includes('Mariana'));
+    if (status === 502) assert.match(res.body.diagnostico, /^[0-9a-f]{12}$/);
   }
 });
 

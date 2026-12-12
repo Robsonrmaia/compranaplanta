@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Link2, MessageCircle, RefreshCw, X, XCircle } from 'lucide-react';
 import { api, ErroApi } from '../lib/api';
+import { envioPendente, respostaDefinitiva } from '../lib/envioPendente';
 
 type Empreendimento = { id: string; nome: string; construtora: string };
 type Unidade = { id: string; rotulo: string; pavimento: string; preco: number | null; disponivel: boolean };
@@ -11,6 +12,9 @@ type Venda = {
 };
 type Resposta = { tabelasPendentes: boolean; unidades: Unidade[]; vendas: Venda[] };
 type LinkNovo = { vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null };
+type VendaRecuperada = { vendaId: string; clienteNome: string; clienteWhatsapp: string | null; linkAtivo: boolean };
+type Consulta = { encontrada: boolean; vendaId?: string; clienteNome?: string; clienteWhatsapp?: string | null; convite?: Convite };
+
 
 const VALIDADES = [3, 7, 15, 30];
 const dataBr = (iso: string | null, comHora = false) => (iso ? new Intl.DateTimeFormat('pt-BR', {
@@ -90,35 +94,69 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
     return () => window.removeEventListener('keydown', tecla);
   }, [aoFechar]);
 
-  // Uma chave por envio: repetir o mesmo envio (rede caiu) não duplica a venda no banco.
-  const chaveEnvio = useRef<string | null>(null);
-  useEffect(() => { chaveEnvio.current = null; }, [form]);
+  // Venda criada num envio anterior cuja resposta se perdeu: o link original não volta (só o hash
+  // fica no banco). O administrador decide se gera um novo.
+  const [recuperada, setRecuperada] = useState<VendaRecuperada | null>(null);
+
+  /** Pergunta ao servidor se o envio pendente criou a venda. true = resolvido (venda achada). */
+  const consultarPendente = async (chave: string): Promise<boolean> => {
+    const r = await api<Consulta>('/api/vendas', { method: 'POST', body: { action: 'consultar_envio', chaveIdempotencia: chave, lancamentoId: empreendimento.id } });
+    if (!r.encontrada || !r.vendaId) return false;
+    envioPendente.limpar(empreendimento.id);
+    setRecuperada({ vendaId: r.vendaId, clienteNome: r.clienteNome || 'Cliente', clienteWhatsapp: r.clienteWhatsapp ?? null, linkAtivo: r.convite?.situacao === 'aberto' });
+    await carregar();
+    return true;
+  };
+
+  // Ao abrir o painel (ou recarregar a página), resolve um envio que ficou sem resposta.
+  useEffect(() => {
+    const chave = envioPendente.ler(empreendimento.id);
+    if (chave) consultarPendente(chave).catch(() => { /* tenta de novo no próximo envio */ });
+  }, [empreendimento.id]);
 
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErro(''); setEnviando(true);
-    if (!chaveEnvio.current) chaveEnvio.current = crypto.randomUUID();
+    setErro(''); setEnviando(true); setRecuperada(null);
     try {
-      const r = await api<{ vendaId: string; link: string; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
-        method: 'POST',
-        body: { action: 'criar', chaveIdempotencia: chaveEnvio.current, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
-      });
-      setLinkNovo({ vendaId: r.vendaId, link: r.link, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
-      chaveEnvio.current = null;
-      setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
-      await carregar();
+      let chave = envioPendente.ler(empreendimento.id);
+      // Envio anterior incerto: primeiro descobre se ele criou a venda; se criou, não cria outra.
+      if (chave && await consultarPendente(chave)) return;
+      if (!chave) { chave = crypto.randomUUID(); envioPendente.gravar(empreendimento.id, chave); }
+      try {
+        const r = await api<{ vendaId: string; reaproveitada: boolean; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
+          method: 'POST',
+          body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
+        });
+        envioPendente.limpar(empreendimento.id);
+        if (r.reaproveitada || !r.link) {
+          setRecuperada({ vendaId: r.vendaId, clienteNome: form.clienteNome.trim(), clienteWhatsapp: r.clienteWhatsapp, linkAtivo: r.linkAtivo });
+        } else {
+          setLinkNovo({ vendaId: r.vendaId, link: r.link, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
+        }
+        setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
+        await carregar();
+      } catch (er) {
+        if (er instanceof ErroApi && er.code === 'chave_reutilizada') {
+          // A chave pendente já criou uma venda com outros dados: mostra essa venda em vez de duplicar.
+          if (await consultarPendente(chave).catch(() => false)) return;
+        }
+        if (respostaDefinitiva(er)) envioPendente.limpar(empreendimento.id);
+        throw er;
+      }
     } catch (er) {
-      if (er instanceof ErroApi && er.status === 409) chaveEnvio.current = null;
-      falha(er);
+      if (!respostaDefinitiva(er)) {
+        setErro('Não deu para confirmar se a venda foi criada. Tente de novo: o sistema confere antes e não duplica.');
+      } else falha(er);
     } finally { setEnviando(false); }
   };
 
-  const novoLink = async (v: Venda) => {
+  const novoLink = async (v: Pick<Venda, 'id' | 'clienteNome' | 'clienteWhatsapp'> & { convite: Pick<Convite, 'situacao'> }) => {
     if (v.convite.situacao === 'aberto' && !window.confirm(`Gerar um novo link para ${v.clienteNome}? O link atual deixa de funcionar.`)) return;
     setErro('');
     try {
       const r = await api<{ link: string; expiraEm: string | null }>('/api/vendas', { method: 'POST', body: { action: 'novo_link', vendaId: v.id, validadeDias: 7 } });
       setLinkNovo({ vendaId: v.id, link: r.link, expiraEm: r.expiraEm, clienteNome: v.clienteNome, whatsapp: v.clienteWhatsapp });
+      if (recuperada?.vendaId === v.id) setRecuperada(null);
       await carregar();
     } catch (er) { falha(er); }
   };
@@ -154,6 +192,21 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
               <AlertTriangle size={18} className="shrink-0" />
               As tabelas de vendas ainda não foram criadas no banco. A Nova venda passa a funcionar assim que a migração for aprovada e aplicada.
             </p>
+          )}
+          {recuperada && (
+            <div role="status" className="space-y-3 rounded-2xl border border-areia/40 bg-areia/10 p-4 text-sm text-amber-900">
+              <p className="flex gap-2"><AlertTriangle size={18} className="shrink-0" />
+                A venda de {recuperada.clienteNome} já tinha sido criada num envio anterior. Por segurança, o link daquele envio não pode ser mostrado de novo
+                {recuperada.linkAtivo ? ' e continua valendo se já foi entregue ao cliente.' : '.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => novoLink({ id: recuperada.vendaId, clienteNome: recuperada.clienteNome, clienteWhatsapp: recuperada.clienteWhatsapp, convite: { situacao: recuperada.linkAtivo ? 'aberto' : 'sem_link' } })}
+                  className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-white hover:bg-oceano">
+                  <RefreshCw size={16} /> Gerar novo link
+                </button>
+                <button onClick={() => setRecuperada(null)} className="rounded-lg border border-nevoa/40 bg-white px-3 py-2 text-slate-700 hover:bg-creme">Fechar aviso</button>
+              </div>
+            </div>
           )}
           {linkNovo && <LinkGerado dados={linkNovo} empreendimento={empreendimento.nome} aoFechar={() => setLinkNovo(null)} />}
 
