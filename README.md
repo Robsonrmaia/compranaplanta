@@ -30,6 +30,15 @@ App para a documentação de compra de imóvel na planta:
 - Sem configuração completa, o acesso falha fechado (503).
 - Documentos pessoais (a partir do PR 2): bucket privado, links assinados de curta duração, nada público.
 
+## Vendas e convites do cliente
+
+- No painel, tocar num empreendimento abre as unidades, a **Nova venda** e as vendas já abertas.
+- Nova venda: unidade (ou a definir), nome e WhatsApp do cliente e validade do link (3, 7, 15 ou 30 dias).
+- O convite é um link sem senha (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda só o SHA-256 dele.
+- Um convite aberto por venda: gerar um novo cancela o anterior (função `compra_criar_convite`, com trava da venda). O link pode ser cancelado a qualquer momento.
+- A abertura pelo cliente (`POST /api/convite`) tem limite por IP e responde igual para link inexistente, expirado ou cancelado.
+- Tabelas `compra_vendas`, `compra_convites`, `compra_documentos` e bucket privado `compra-documentos`: migração em `supabase/migrations/20261212190000_compra_vendas_convites.sql`, **aplicada somente com autorização**. RLS ligado, nenhuma política, tudo revogado de `anon`/`authenticated`; só a `service_role` lê e grava. Enquanto a migração não for aplicada, o painel mostra as unidades e avisa que as vendas estão pendentes.
+
 ## Variáveis de ambiente (Vercel)
 
 Veja `.env.example`. Todas são só de servidor; não use prefixo `VITE_`.
