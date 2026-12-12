@@ -1,0 +1,54 @@
+import { getServerSupabase } from '../lib/server/supabase.js';
+import { rota } from '../lib/server/http.js';
+import { logErro } from '../lib/server/log.js';
+import { chaveIp, obterLimiteStore, REGRAS_CONVITE } from '../lib/server/limite.js';
+import { hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
+import { tabelasPendentes } from '../lib/server/vendas.js';
+
+const INDISPONIVEL = { success: false, code: 'convite_indisponivel', error: 'Este convite não está mais disponível. Peça um novo link à Sonho & Mar.' };
+
+/**
+ * Rota pública: o cliente abre o link e a página envia o token (que estava depois do "#").
+ * Ordem: método, Origin, tamanho, JSON e formato do token são conferidos sem tocar no banco
+ * (em rota() e logo abaixo). Só token bem formado consome o limitador do CRM e chega à RPC.
+ * Resposta igual para token inexistente, mal formado, expirado, cancelado ou de venda encerrada.
+ */
+async function handler(req: any, res: any) {
+  const token = req.body?.token;
+  if (!tokenComFormatoValido(token)) return res.status(404).json(INDISPONIVEL);
+
+  try {
+    const store = obterLimiteStore();
+    const r = REGRAS_CONVITE.porIp;
+    const consumo = await store.consumir(chaveIp('convite', req), r.limite, r.janelaSeg, r.bloqueioSeg, r.bloqueioMaxSeg);
+    if (!consumo.permitido) {
+      res.setHeader('Retry-After', String(Math.max(1, consumo.retryAfter)));
+      return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
+    }
+  } catch {
+    logErro('convite limitador indisponivel');
+    return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.' });
+  }
+
+  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashToken(token) });
+  if (error) {
+    if (tabelasPendentes(error)) return res.status(503).json({ success: false, error: 'Convite indisponível no momento.' });
+    logErro('convite abrir', error);
+    return res.status(502).json({ success: false, error: 'Não foi possível abrir o convite.' });
+  }
+  const c = Array.isArray(data) ? data[0] : data;
+  if (!c?.expira_em) return res.status(404).json(INDISPONIVEL);
+
+  return res.status(200).json({
+    success: true,
+    convite: {
+      clienteNome: c.cliente_nome,
+      empreendimento: c.empreendimento,
+      unidade: c.unidade,
+      expiraEm: c.expira_em,
+      jaEnviado: c.ja_enviado === true,
+    },
+  });
+}
+
+export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 256, campos: ['token'] });

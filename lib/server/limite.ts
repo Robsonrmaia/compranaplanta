@@ -18,6 +18,11 @@ export const REGRAS_LOGIN = {
   global: { limite: 40, janelaSeg: 15 * 60, bloqueioSeg: 5 * 60, bloqueioMaxSeg: 15 * 60 },
 };
 
+/** Abertura de convite pelo cliente: generoso para uso normal, curto para quem tenta adivinhar links. */
+export const REGRAS_CONVITE = {
+  porIp: { limite: 30, janelaSeg: 15 * 60, bloqueioSeg: 15 * 60, bloqueioMaxSeg: 4 * 60 * 60 },
+};
+
 export function normalizarIp(valor: string): string {
   let ip = String(valor || '').trim().replace(/^\[|\]$/g, '');
   const zona = ip.indexOf('%');
