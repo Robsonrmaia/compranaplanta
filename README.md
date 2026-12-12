@@ -61,7 +61,7 @@ O Storage roda fora da transação do banco, então a rota de upload precisa:
 ### Migração e reversão
 
 - Tabelas `compra_vendas`, `compra_convites`, `compra_documentos`, `compra_retencao`, `compra_bloqueios_legais`, `compra_eliminacoes` e bucket privado `compra-documentos`: migração em `supabase/migrations/20261212190000_compra_vendas_convites.sql`, **aplicada somente com autorização**, numa única transação, com `lock_timeout` de 5 s para não enfileirar gravações do CRM. Enquanto não for aplicada, o painel mostra as unidades e avisa que as vendas estão pendentes.
-- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige duas confirmações, inclusive o número de vendas). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo.
+- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige duas confirmações, inclusive o número de vendas). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; se algo mudou depois da conferência, o B recusa.
 
 ## Variáveis de ambiente (Vercel)
 

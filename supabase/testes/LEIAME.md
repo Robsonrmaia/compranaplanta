@@ -6,6 +6,6 @@ e `service_role` (esta com `BYPASSRLS`, como no Supabase). `stub.sql` imita só 
 ```bash
 export PGHOST=/caminho/do/socket PGPORT=5432 PGUSER=postgres
 ./novo_db.sh r1 && psql -d r1 -f funcional.sql && psql -d r1 -f privilegios.sql
-./novo_db.sh r2 && ./concorrencia.sh r2     # E2 usa teste.abrir_antigo (versão anterior, para controle), se criada
+./novo_db.sh r2 && ./concorrencia.sh r2     # E2 e C11 usam teste.abrir_antigo e teste.criar_antigo (versões anteriores, para controle), se criadas
 ./reversao.sh
 ```

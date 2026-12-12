@@ -72,3 +72,33 @@ E=$(Q "select eliminacao_id from compra_preparar_eliminacao('$V', 'pedido_do_tit
 Q "begin; select ja_concluida from compra_concluir_eliminacao('$E'); select pg_sleep(2); commit;" > "${TMPDIR:-/tmp}/cnp_c8a.out" &
 sleep 0.4; RB=$(Q "select ja_concluida from compra_concluir_eliminacao('$E')"); wait
 ok "C8 primeira conclui, segunda devolve o resultado" "$(head -1 "${TMPDIR:-/tmp}/cnp_c8a.out")/$RB" "f/t"
+
+# C9-C11: criação de venda x exclusão do empreendimento (no CRM, unidades saem em cascata).
+# Quem exclui trava o empreendimento e depois as unidades; a criação trava na mesma ordem.
+emp() { QP "insert into lancamentos (id, slug, ficha) values ('$1', 'teste-exclusao', '{}'); insert into lancamento_unidades (id, lancamento_id, unidade) values ('$2', '$1', '901')" >/dev/null; }
+L9=99999999-0000-0000-0000-000000000009; U9=99999999-0000-0000-0000-0000000000a9
+emp $L9 $U9
+QP "begin; select 1 from lancamentos where id='$L9' for update; select pg_sleep(2); delete from lancamentos where id='$L9'; commit;" > "${TMPDIR:-/tmp}/cnp_c9.out" &
+sleep 0.4
+R9=$(Q "select teste.espera_erro(format('select compra_criar_venda_com_convite(%L, %L, %L, ''Cliente Teste'', null, teste.h(''c9''), 7)', '00000000-0000-0000-0000-0000000000c9', '$L9', '$U9'), 'P0002', 'c9')" | grep -c OK); wait
+ok "C9 exclusao em andamento: criacao espera e recusa (P0002), sem impasse" "$R9/$(grep -ci deadlock "${TMPDIR:-/tmp}/cnp_c9.out")/$(Q "select count(*) from compra_vendas where chave_idempotencia='00000000-0000-0000-0000-0000000000c9'")" "1/0/0"
+ok "C9 empreendimento e unidade excluidos" "$(QP "select count(*) from lancamentos where id='$L9'")/$(QP "select count(*) from lancamento_unidades where id='$U9'")" "0/0"
+
+# C10: criação em andamento: a exclusão espera e termina depois, sem impasse
+L10=99999999-0000-0000-0000-000000000010; U10=99999999-0000-0000-0000-0000000000a0
+emp $L10 $U10
+Q "begin; select reaproveitada from compra_criar_venda_com_convite('00000000-0000-0000-0000-000000000c10', '$L10', '$U10', 'Cliente Teste', null, teste.h('c10'), 7); select pg_sleep(2); commit;" > "${TMPDIR:-/tmp}/cnp_c10.out" &
+sleep 0.4
+D10=$(QP "delete from lancamentos where id='$L10'"); wait
+ok "C10 criacao conclui, exclusao espera e conclui, sem impasse" "$(head -1 "${TMPDIR:-/tmp}/cnp_c10.out")/$(echo "$D10" | grep -ci 'deadlock\|error')/$(QP "select count(*) from lancamentos where id='$L10'")" "f/0/0"
+ok "C10 venda fica sem vinculo (set null), nada orfao" "$(QP "select (lancamento_id is null and unidade_id is null)::text from compra_vendas where chave_idempotencia='00000000-0000-0000-0000-000000000c10'")" true
+
+# C11 (controle): a versão anterior (sem FOR KEY SHARE) entra em impasse com a exclusão
+if [ "$(QP "select count(*) from pg_proc where proname='criar_antigo'")" = 1 ]; then
+  L11=99999999-0000-0000-0000-000000000011; U11=99999999-0000-0000-0000-0000000000b1
+  emp $L11 $U11
+  QP "begin; select 1 from lancamentos where id='$L11' for update; select pg_sleep(1.5); delete from lancamentos where id='$L11'; commit;" > "${TMPDIR:-/tmp}/cnp_c11.out" &
+  sleep 0.4
+  R11=$(Q "select 1 from teste.criar_antigo('00000000-0000-0000-0000-000000000c11', '$L11', '$U11', 'Cliente Teste', null, teste.h('c11'), 7)"); wait
+  ok "C11 (controle) versao anterior entra em impasse" "$(( $(echo "$R11" | grep -ci deadlock) + $(grep -ci deadlock "${TMPDIR:-/tmp}/cnp_c11.out") ))" 1
+fi

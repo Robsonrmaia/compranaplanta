@@ -6,11 +6,16 @@
 -- Antes de rodar:
 --   1. Interromper as gravações do Compra na Planta (tirar o app do ar ou bloquear /api/vendas e
 --      /api/convite). Os outros sistemas do CRM continuam funcionando.
---   2. Exportar o que precisa ser guardado (vendas, histórico de eliminações, bloqueios).
---   3. Apagar TODOS os arquivos do bucket compra-documentos pela API do Storage. O script recusa
---      se sobrar arquivo, para não deixar documento sem registro.
---   4. Contar as vendas: select count(*) from public.compra_vendas;
---   5. Preencher as duas confirmações abaixo (descomentar e trocar N pelo número contado).
+--   2. Rodar a conferência prévia OBRIGATÓRIA, somente leitura:
+--      20261212190000_B0_conferencia_previa.sql. Ela mostra bloqueios legais, obrigações de
+--      conservação, eliminações pendentes e o que precisa ser exportado. Se der PARE, parar aqui.
+--   3. Registrar a decisão sobre o que a conferência apontou e exportar o que precisa ser guardado
+--      (vendas, histórico de eliminações, bloqueios, documentos).
+--   4. Só então apagar TODOS os arquivos do bucket compra-documentos pela API do Storage. O script
+--      recusa se sobrar arquivo, para não deixar documento sem registro.
+--   5. Contar as vendas: select count(*) from public.compra_vendas;
+--   6. Preencher as três confirmações abaixo (descomentar; N é o número contado e C o código da
+--      conferência prévia). Se algo mudou depois da conferência, B recusa: refazer o passo 2.
 -- Depois de rodar: remover o bucket vazio pelo painel ou pela API do Storage.
 --
 -- Travas: só as tabelas compra_* (ACCESS EXCLUSIVE). lock_timeout de 5 s para não segurar o CRM.
@@ -22,6 +27,7 @@ set local statement_timeout = '120s';
 -- Confirmações explícitas (obrigatórias):
 -- set local compra.confirmo_reversao_apos_uso = 'APAGAR DADOS DO COMPRA NA PLANTA';
 -- set local compra.vendas_esperadas = 'N';
+-- set local compra.codigo_conferencia = 'C';
 
 lock table public.compra_vendas, public.compra_convites, public.compra_documentos,
            public.compra_retencao, public.compra_bloqueios_legais, public.compra_eliminacoes
@@ -30,6 +36,7 @@ lock table public.compra_vendas, public.compra_convites, public.compra_documento
 do $$
 declare
   v_vendas integer;
+  v_codigo text;
 begin
   if coalesce(current_setting('compra.confirmo_reversao_apos_uso', true), '') <> 'APAGAR DADOS DO COMPRA NA PLANTA' then
     raise exception 'reversao B: confirmacao ausente';
@@ -46,6 +53,20 @@ begin
   end if;
   if exists (select 1 from public.compra_bloqueios_legais where liberado_em is null) then
     raise exception 'reversao B: ha bloqueio legal ativo; os dados precisam ser conservados';
+  end if;
+  select left(md5(concat_ws('|',
+           (select coalesce(string_agg(v.id::text || ':' || v.status || ':' || coalesce(extract(epoch from v.dados_removidos_em)::text, '-')
+                                       || ':' || coalesce(extract(epoch from v.eliminacao_iniciada_em)::text, '-'), ',' order by v.id), '')
+              from public.compra_vendas v),
+           (select coalesce(string_agg(d.id::text, ',' order by d.id), '') from public.compra_documentos d),
+           (select coalesce(string_agg(e.id::text || ':' || e.status, ',' order by e.id), '') from public.compra_eliminacoes e),
+           (select coalesce(string_agg(b.id::text || ':' || coalesce(extract(epoch from b.liberado_em)::text, '-'), ',' order by b.id), '')
+              from public.compra_bloqueios_legais b),
+           (select coalesce(extract(epoch from r.aprovado_em)::text, '-') || ':' || coalesce(r.dias_apos_conclusao::text, '-')
+                   || ':' || coalesce(r.dias_apos_cancelamento::text, '-') from public.compra_retencao r))), 16)
+    into v_codigo;
+  if coalesce(current_setting('compra.codigo_conferencia', true), '') <> v_codigo then
+    raise exception 'reversao B: codigo de conferencia ausente ou desatualizado; rode a conferencia previa (B0) de novo';
   end if;
   raise notice 'reversao B: removendo % vendas', v_vendas;
 end $$;

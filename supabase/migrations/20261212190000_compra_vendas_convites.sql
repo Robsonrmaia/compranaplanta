@@ -190,7 +190,12 @@ begin
            nullif(btrim(regexp_replace(case when jsonb_typeof(l.ficha -> 'nome') = 'string' then l.ficha ->> 'nome' end, '\s+', ' ', 'g')), ''),
            nullif(l.slug, ''), 'Empreendimento'), 200)
     into v_nome_emp
-    from public.lancamentos l where l.id = p_lancamento_id;
+    from public.lancamentos l where l.id = p_lancamento_id
+     for key share;
+  -- Trava o empreendimento (FOR KEY SHARE) ANTES da unidade. No CRM, lancamento_unidades tem FK para
+  -- lancamentos com ON DELETE CASCADE: quem exclui um empreendimento trava o empreendimento e depois
+  -- as unidades. Travando na mesma ordem, criação de venda e exclusão (Central de Lançamentos) não
+  -- se cruzam: uma espera a outra, sem impasse. Se o empreendimento for excluído antes, P0002.
   if not found then
     raise exception 'compra_criar_venda_com_convite: empreendimento inexistente' using errcode = 'P0002';
   end if;
