@@ -1,6 +1,7 @@
 import { requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota } from '../lib/server/http.js';
+import { logErro } from '../lib/server/log.js';
 import { normalizarEmpreendimento, ordenarEmpreendimentos } from '../lib/server/empreendimentos.js';
 
 async function handler(req: any, res: any) {
@@ -13,7 +14,7 @@ async function handler(req: any, res: any) {
     .order('atualizado_em', { ascending: false })
     .limit(300);
   if (error) {
-    console.error('[empreendimentos] lancamentos', error.message);
+    logErro('empreendimentos lancamentos', error);
     return res.status(502).json({ success: false, error: 'Não foi possível ler os empreendimentos.' });
   }
 
@@ -30,7 +31,7 @@ async function handler(req: any, res: any) {
       .order('id', { ascending: true })
       .range(inicio, inicio + PAGINA - 1);
     if (erroUnidades) {
-      console.warn('[empreendimentos] unidades', erroUnidades.message);
+      logErro('empreendimentos unidades', erroUnidades);
       unidadesOk = false;
       break;
     }

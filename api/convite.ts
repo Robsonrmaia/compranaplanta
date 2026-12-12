@@ -1,5 +1,6 @@
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota } from '../lib/server/http.js';
+import { logErro } from '../lib/server/log.js';
 import { chaveIp, obterLimiteStore, REGRAS_CONVITE } from '../lib/server/limite.js';
 import { hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
 import { tabelasPendentes } from '../lib/server/vendas.js';
@@ -8,9 +9,14 @@ const INDISPONIVEL = { success: false, code: 'convite_indisponivel', error: 'Est
 
 /**
  * Rota pública: o cliente abre o link e a página envia o token (que estava depois do "#").
- * Resposta igual para token inexistente, expirado ou cancelado, para não revelar qual é o caso.
+ * Ordem: método, Origin, tamanho, JSON e formato do token são conferidos sem tocar no banco
+ * (em rota() e logo abaixo). Só token bem formado consome o limitador do CRM e chega à RPC.
+ * Resposta igual para token inexistente, mal formado, expirado, cancelado ou de venda encerrada.
  */
 async function handler(req: any, res: any) {
+  const token = req.body?.token;
+  if (!tokenComFormatoValido(token)) return res.status(404).json(INDISPONIVEL);
+
   try {
     const store = obterLimiteStore();
     const r = REGRAS_CONVITE.porIp;
@@ -20,41 +26,29 @@ async function handler(req: any, res: any) {
       return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
     }
   } catch {
-    console.error('[convite] limitador de tentativas indisponível');
+    logErro('convite limitador indisponivel');
     return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.' });
   }
 
-  const token = req.body?.token;
-  if (!tokenComFormatoValido(token)) return res.status(404).json(INDISPONIVEL);
-
-  const supabase = getServerSupabase();
-  const { data, error } = await supabase.rpc('compra_abrir_convite', { p_token_hash: hashToken(token) });
+  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashToken(token) });
   if (error) {
     if (tabelasPendentes(error)) return res.status(503).json({ success: false, error: 'Convite indisponível no momento.' });
-    console.error('[convite] abrir', error.message);
+    logErro('convite abrir', error);
     return res.status(502).json({ success: false, error: 'Não foi possível abrir o convite.' });
   }
-  const convite = Array.isArray(data) ? data[0] : data;
-  if (!convite?.venda_id) return res.status(404).json(INDISPONIVEL);
-
-  const { data: venda, error: erroVenda } = await supabase
-    .from('compra_vendas').select('cliente_nome, empreendimento_nome, unidade_rotulo, status').eq('id', convite.venda_id).maybeSingle();
-  if (erroVenda) {
-    console.error('[convite] venda', erroVenda.message);
-    return res.status(502).json({ success: false, error: 'Não foi possível abrir o convite.' });
-  }
-  if (!venda || venda.status === 'cancelada') return res.status(404).json(INDISPONIVEL);
+  const c = Array.isArray(data) ? data[0] : data;
+  if (!c?.expira_em) return res.status(404).json(INDISPONIVEL);
 
   return res.status(200).json({
     success: true,
     convite: {
-      clienteNome: venda.cliente_nome,
-      empreendimento: venda.empreendimento_nome,
-      unidade: venda.unidade_rotulo,
-      expiraEm: convite.expira_em,
-      jaEnviado: venda.status !== 'aguardando_cliente',
+      clienteNome: c.cliente_nome,
+      empreendimento: c.empreendimento,
+      unidade: c.unidade,
+      expiraEm: c.expira_em,
+      jaEnviado: c.ja_enviado === true,
     },
   });
 }
 
-export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 1024 });
+export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 256, campos: ['token'] });

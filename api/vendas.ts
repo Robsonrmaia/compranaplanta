@@ -1,14 +1,11 @@
 import { origemEsperada, requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
-import { rota } from '../lib/server/http.js';
+import { rota, somenteCampos } from '../lib/server/http.js';
+import { logErro } from '../lib/server/log.js';
 import { gerarToken, hashToken, linkConvite, situacaoConvite, validadeDias } from '../lib/server/convites.js';
 import { ehUuid, nomeCliente, rotuloUnidade, tabelasPendentes, whatsappBr } from '../lib/server/vendas.js';
 
 const PENDENTE = { success: false, code: 'tabelas_pendentes', error: 'As tabelas de vendas ainda não foram criadas no banco.' };
-const nomeDoLancamento = (l: any) => {
-  const nome = typeof l?.ficha?.nome === 'string' ? l.ficha.nome.replace(/\s+/g, ' ').trim() : '';
-  return (nome || String(l?.slug || 'Empreendimento')).slice(0, 200);
-};
 
 /** GET ?lancamento=<id>: unidades do empreendimento e vendas já abertas, com a situação do link. */
 async function listar(req: any, res: any) {
@@ -23,7 +20,7 @@ async function listar(req: any, res: any) {
     .order('unidade', { ascending: true })
     .limit(1000);
   if (erroUnidades) {
-    console.error('[vendas] unidades', erroUnidades.message);
+    logErro('vendas unidades', erroUnidades);
     return res.status(502).json({ success: false, error: 'Não foi possível ler as unidades.' });
   }
 
@@ -35,7 +32,7 @@ async function listar(req: any, res: any) {
     .limit(200);
   const pendente = Boolean(error && tabelasPendentes(error));
   if (error && !pendente) {
-    console.error('[vendas] listar', error.message);
+    logErro('vendas listar', error);
     return res.status(502).json({ success: false, error: 'Não foi possível ler as vendas.' });
   }
 
@@ -52,97 +49,79 @@ async function listar(req: any, res: any) {
   });
 }
 
-type Convite = { link: string; expiraEm: string | null };
-
-/** Gera o link. Em caso de erro já responde e devolve null. */
-async function novoConvite(req: any, res: any, vendaId: string, dias: number): Promise<Convite | null> {
-  const origem = origemEsperada(req);
-  if (!origem) { res.status(400).json({ success: false, error: 'Origem do app desconhecida.' }); return null; }
-  const token = gerarToken();
-  const { data, error } = await getServerSupabase().rpc('compra_criar_convite', { p_venda_id: vendaId, p_token_hash: hashToken(token), p_dias: dias });
-  if (error) {
-    if (tabelasPendentes(error)) res.status(503).json(PENDENTE);
-    else if (String(error.code) === 'P0002') res.status(404).json({ success: false, error: 'Venda não encontrada.' });
-    else { console.error('[vendas] convite', error.message); res.status(502).json({ success: false, error: 'Não foi possível gerar o link.' }); }
-    return null;
-  }
-  const linha = Array.isArray(data) ? data[0] : data;
-  // O link só existe nesta resposta: o banco guarda apenas o hash do token.
-  return { link: linkConvite(origem, token), expiraEm: linha?.expira_em || null };
+/** Traduz os erros das RPCs (códigos definidos na migração) em respostas sem detalhes internos. */
+function responderErroRpc(res: any, error: any, contexto: string, naoEncontrado: string) {
+  const codigo = String(error?.code || '');
+  if (tabelasPendentes(error)) return res.status(503).json(PENDENTE);
+  if (codigo === 'P0002') return res.status(404).json({ success: false, error: naoEncontrado });
+  if (codigo === 'CN001') return res.status(400).json({ success: false, error: 'A unidade não pertence a este empreendimento.' });
+  if (codigo === 'CN002') return res.status(409).json({ success: false, code: 'chave_reutilizada', error: 'Este envio já foi usado com outros dados. Feche o formulário e tente de novo.' });
+  if (codigo === '55000') return res.status(409).json({ success: false, code: 'venda_encerrada', error: 'Esta venda já não aceita novo link.' });
+  if (codigo === '22023') return res.status(400).json({ success: false, error: 'Dados inválidos.' });
+  logErro(contexto, error);
+  return res.status(502).json({ success: false, error: 'Não foi possível concluir agora. Tente de novo.' });
 }
 
+const linhaDe = (data: any) => (Array.isArray(data) ? data[0] : data);
+const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias'] as const;
+const CAMPOS_LINK = ['action', 'vendaId', 'validadeDias'] as const;
+const CAMPOS_CANCELAR = ['action', 'vendaId'] as const;
+
+/**
+ * Venda + primeiro convite numa única transação (RPC). A chave de idempotência vem do painel:
+ * repetir o mesmo envio (resposta perdida, clique duplo) não duplica a venda; gera outro link e
+ * revoga o anterior, cujo token se perdeu. O token original nunca vai ao banco, só o hash.
+ */
 async function criar(req: any, res: any) {
   const b = req.body || {};
+  if (!somenteCampos(b, CAMPOS_CRIAR)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
+  if (!ehUuid(b.chaveIdempotencia)) return res.status(400).json({ success: false, error: 'Envio inválido. Atualize a página.' });
   if (!ehUuid(b.lancamentoId)) return res.status(400).json({ success: false, error: 'Empreendimento inválido.' });
-  if (b.unidadeId !== undefined && b.unidadeId !== null && b.unidadeId !== '' && !ehUuid(b.unidadeId)) {
-    return res.status(400).json({ success: false, error: 'Unidade inválida.' });
-  }
+  const unidadeId = b.unidadeId === undefined || b.unidadeId === null || b.unidadeId === '' ? null : b.unidadeId;
+  if (unidadeId !== null && !ehUuid(unidadeId)) return res.status(400).json({ success: false, error: 'Unidade inválida.' });
   const nome = nomeCliente(b.clienteNome);
   if (!nome) return res.status(400).json({ success: false, error: 'Informe o nome do cliente (2 a 160 caracteres).' });
   const whatsapp = whatsappBr(b.clienteWhatsapp);
   if (whatsapp === undefined) return res.status(400).json({ success: false, error: 'WhatsApp inválido. Use DDD e número.' });
+  const origem = origemEsperada(req);
+  if (!origem) return res.status(400).json({ success: false, error: 'Origem do app desconhecida.' });
 
-  const supabase = getServerSupabase();
-  const { data: lancamento, error: erroL } = await supabase.from('lancamentos').select('id, slug, ficha').eq('id', b.lancamentoId).maybeSingle();
-  if (erroL) { console.error('[vendas] lancamento', erroL.message); return res.status(502).json({ success: false, error: 'Não foi possível ler o empreendimento.' }); }
-  if (!lancamento) return res.status(404).json({ success: false, error: 'Empreendimento não encontrado.' });
-
-  let unidadeId: string | null = null;
-  let unidadeRotulo: string | null = null;
-  if (b.unidadeId) {
-    const { data: unidade, error: erroU } = await supabase
-      .from('lancamento_unidades').select('id, unidade, tipologia').eq('id', b.unidadeId).eq('lancamento_id', b.lancamentoId).maybeSingle();
-    if (erroU) { console.error('[vendas] unidade', erroU.message); return res.status(502).json({ success: false, error: 'Não foi possível ler a unidade.' }); }
-    if (!unidade) return res.status(400).json({ success: false, error: 'A unidade não pertence a este empreendimento.' });
-    unidadeId = unidade.id;
-    unidadeRotulo = rotuloUnidade(unidade);
-  }
-
-  const { data: venda, error } = await supabase.from('compra_vendas').insert({
-    lancamento_id: lancamento.id, unidade_id: unidadeId, unidade_rotulo: unidadeRotulo,
-    empreendimento_nome: nomeDoLancamento(lancamento), cliente_nome: nome, cliente_whatsapp: whatsapp,
-  }).select('id').single();
-  if (error) {
-    if (tabelasPendentes(error)) return res.status(503).json(PENDENTE);
-    console.error('[vendas] criar', error.message);
-    return res.status(502).json({ success: false, error: 'Não foi possível abrir a venda.' });
-  }
-
-  const convite = await novoConvite(req, res, venda.id, validadeDias(b.validadeDias));
-  if (!convite) return;
-  return res.status(201).json({ success: true, vendaId: venda.id, clienteWhatsapp: whatsapp, ...convite });
+  const token = gerarToken();
+  const { data, error } = await getServerSupabase().rpc('compra_criar_venda_com_convite', {
+    p_chave: b.chaveIdempotencia, p_lancamento_id: b.lancamentoId, p_unidade_id: unidadeId,
+    p_cliente_nome: nome, p_cliente_whatsapp: whatsapp, p_token_hash: hashToken(token), p_dias: validadeDias(b.validadeDias),
+  });
+  if (error) return responderErroRpc(res, error, 'vendas criar', 'Empreendimento não encontrado.');
+  const linha = linhaDe(data);
+  if (!linha?.venda_id) { logErro('vendas criar sem retorno'); return res.status(502).json({ success: false, error: 'Não foi possível abrir a venda.' }); }
+  // O link só existe nesta resposta: o banco guarda apenas o hash do token.
+  return res.status(linha.reaproveitada ? 200 : 201).json({
+    success: true, vendaId: linha.venda_id, reaproveitada: linha.reaproveitada === true, clienteWhatsapp: whatsapp,
+    link: linkConvite(origem, token), expiraEm: linha.expira_em || null,
+  });
 }
 
+/** Novo link: a RPC trava a venda, recusa venda encerrada e troca o convite aberto. */
 async function gerarNovoLink(req: any, res: any) {
   const b = req.body || {};
+  if (!somenteCampos(b, CAMPOS_LINK)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
   if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
-  const { data: venda, error } = await getServerSupabase().from('compra_vendas').select('id, status').eq('id', b.vendaId).maybeSingle();
-  if (error) {
-    if (tabelasPendentes(error)) return res.status(503).json(PENDENTE);
-    console.error('[vendas] ler venda', error.message);
-    return res.status(502).json({ success: false, error: 'Não foi possível ler a venda.' });
-  }
-  if (!venda) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
-  if (venda.status === 'cancelada' || venda.status === 'concluida') {
-    return res.status(409).json({ success: false, error: 'Esta venda está encerrada.' });
-  }
-  const convite = await novoConvite(req, res, venda.id, validadeDias(b.validadeDias));
-  if (!convite) return;
-  return res.status(200).json({ success: true, vendaId: venda.id, ...convite });
+  const origem = origemEsperada(req);
+  if (!origem) return res.status(400).json({ success: false, error: 'Origem do app desconhecida.' });
+  const token = gerarToken();
+  const { data, error } = await getServerSupabase().rpc('compra_criar_convite', { p_venda_id: b.vendaId, p_token_hash: hashToken(token), p_dias: validadeDias(b.validadeDias) });
+  if (error) return responderErroRpc(res, error, 'vendas novo link', 'Venda não encontrada.');
+  return res.status(200).json({ success: true, vendaId: b.vendaId, link: linkConvite(origem, token), expiraEm: linhaDe(data)?.expira_em || null });
 }
 
+/** Cancelar link: mesma trava da venda que a criação e a renovação usam. */
 async function cancelarLink(req: any, res: any) {
   const b = req.body || {};
+  if (!somenteCampos(b, CAMPOS_CANCELAR)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
   if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
-  const { error } = await getServerSupabase()
-    .from('compra_convites').update({ revogado_em: new Date().toISOString() })
-    .eq('venda_id', b.vendaId).is('revogado_em', null);
-  if (error) {
-    if (tabelasPendentes(error)) return res.status(503).json(PENDENTE);
-    console.error('[vendas] cancelar link', error.message);
-    return res.status(502).json({ success: false, error: 'Não foi possível cancelar o link.' });
-  }
-  return res.status(200).json({ success: true });
+  const { data, error } = await getServerSupabase().rpc('compra_cancelar_convites', { p_venda_id: b.vendaId });
+  if (error) return responderErroRpc(res, error, 'vendas cancelar link', 'Venda não encontrada.');
+  return res.status(200).json({ success: true, cancelados: Number(data) || 0 });
 }
 
 async function handler(req: any, res: any) {
@@ -155,4 +134,8 @@ async function handler(req: any, res: any) {
   return res.status(400).json({ success: false, error: 'Ação inválida.' });
 }
 
-export default rota(handler, { metodos: ['GET', 'POST'] });
+export default rota(handler, {
+  metodos: ['GET', 'POST'],
+  limiteBytes: 2 * 1024,
+  campos: [...new Set([...CAMPOS_CRIAR, ...CAMPOS_LINK, ...CAMPOS_CANCELAR])],
+});

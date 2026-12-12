@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Link2, MessageCircle, RefreshCw, X, XCircle } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, ErroApi } from '../lib/api';
 
 type Empreendimento = { id: string; nome: string; construtora: string };
 type Unidade = { id: string; rotulo: string; pavimento: string; preco: number | null; disponivel: boolean };
@@ -41,6 +41,11 @@ function LinkGerado({ dados, empreendimento, aoFechar }: { dados: LinkNovo; empr
   };
   const texto = encodeURIComponent(mensagemWhatsApp(dados, empreendimento));
   const whatsapp = `https://wa.me/${dados.whatsapp || ''}?text=${texto}`;
+  // Confere o destinatário antes de abrir o WhatsApp: o link dá acesso à ficha do cliente.
+  const confirmarDestino = (e: React.MouseEvent) => {
+    const numero = dados.whatsapp ? `+${dados.whatsapp}` : 'um contato que você vai escolher no WhatsApp';
+    if (!window.confirm(`Enviar o link de ${dados.clienteNome} para ${numero}? Confira se é o número do próprio cliente.`)) e.preventDefault();
+  };
   return (
     <div className="space-y-3 rounded-2xl border border-mare/30 bg-mare/5 p-4">
       <div className="flex items-start justify-between gap-3">
@@ -52,7 +57,7 @@ function LinkGerado({ dados, empreendimento, aoFechar }: { dados: LinkNovo; empr
         <button onClick={copiar} className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-sm text-white hover:bg-oceano">
           {copiado ? <Check size={16} /> : <Copy size={16} />} {copiado ? 'Copiado' : 'Copiar link'}
         </button>
-        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg border border-mare/40 bg-white px-3 py-2 text-sm text-oceano hover:bg-creme">
+        <a href={whatsapp} target="_blank" rel="noopener noreferrer" onClick={confirmarDestino} className="flex items-center gap-2 rounded-lg border border-mare/40 bg-white px-3 py-2 text-sm text-oceano hover:bg-creme">
           <MessageCircle size={16} /> Abrir no WhatsApp
         </a>
       </div>
@@ -85,18 +90,27 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
     return () => window.removeEventListener('keydown', tecla);
   }, [aoFechar]);
 
+  // Uma chave por envio: repetir o mesmo envio (rede caiu) não duplica a venda no banco.
+  const chaveEnvio = useRef<string | null>(null);
+  useEffect(() => { chaveEnvio.current = null; }, [form]);
+
   const criar = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(''); setEnviando(true);
+    if (!chaveEnvio.current) chaveEnvio.current = crypto.randomUUID();
     try {
       const r = await api<{ vendaId: string; link: string; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
         method: 'POST',
-        body: { action: 'criar', lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
+        body: { action: 'criar', chaveIdempotencia: chaveEnvio.current, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
       });
       setLinkNovo({ vendaId: r.vendaId, link: r.link, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
+      chaveEnvio.current = null;
       setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
       await carregar();
-    } catch (er) { falha(er); } finally { setEnviando(false); }
+    } catch (er) {
+      if (er instanceof ErroApi && er.status === 409) chaveEnvio.current = null;
+      falha(er);
+    } finally { setEnviando(false); }
   };
 
   const novoLink = async (v: Venda) => {

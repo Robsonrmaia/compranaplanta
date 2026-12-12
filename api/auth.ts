@@ -70,4 +70,4 @@ async function handler(req: any, res: any) {
 }
 
 // Login, status e logout exigem Origin exato do app (contra login/logout forçados por outro site).
-export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 8 * 1024 });
+export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 2 * 1024, campos: ['action', 'password'] });
