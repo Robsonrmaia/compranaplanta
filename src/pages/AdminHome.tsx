@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Building2, LogOut, MapPin, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, ChevronRight, LogOut, MapPin, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { Marca } from '../Marca';
+import PainelEmpreendimento from './PainelEmpreendimento';
 
 type Empreendimento = {
   id: string; slug: string; status: string; nome: string; construtora: string;
@@ -14,6 +15,7 @@ export default function AdminHome({ aoSair }: { aoSair: () => void }) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState<Empreendimento | null>(null);
 
   useEffect(() => {
     api<{ empreendimentos: Empreendimento[] }>('/api/empreendimentos')
@@ -21,6 +23,8 @@ export default function AdminHome({ aoSair }: { aoSair: () => void }) {
       .catch((e) => { if (e?.status === 401) aoSair(); else setErro(e?.message || 'Falha ao carregar.'); })
       .finally(() => setCarregando(false));
   }, []); // carrega uma vez ao abrir o painel
+
+  const fecharPainel = useCallback(() => setAberto(null), []);
 
   const sair = async () => {
     await api('/api/auth', { method: 'POST', body: { action: 'logout' } }).catch(() => undefined);
@@ -62,22 +66,28 @@ export default function AdminHome({ aoSair }: { aoSair: () => void }) {
 
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtrados.map((e) => (
-            <li key={e.id} className="rounded-2xl border border-nevoa/25 bg-white p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="font-display text-lg leading-snug text-atlantico">{e.nome}</h2>
+            <li key={e.id}>
+              <button type="button" onClick={() => setAberto(e)}
+                className="group block h-full w-full rounded-2xl border border-nevoa/25 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-mare/50 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-mare">
+              <span className="flex items-start justify-between gap-3">
+                <span className="block font-display text-lg leading-snug text-atlantico">{e.nome}</span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${e.status === 'publicado' ? 'bg-mare/10 text-oceano' : 'bg-areia/15 text-amber-800'}`}>{e.status || 'sem status'}</span>
-              </div>
-              {e.construtora && <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-700"><Building2 size={14} className="text-nevoa" /> {e.construtora}</p>}
-              {(e.bairro || e.cidade) && <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-500"><MapPin size={14} className="text-nevoa" /> {[e.bairro, e.cidade].filter(Boolean).join(', ')}</p>}
-              <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
+              </span>
+              {e.construtora && <span className="mt-2 flex items-center gap-1.5 text-sm text-slate-700"><Building2 size={14} className="text-nevoa" /> {e.construtora}</span>}
+              {(e.bairro || e.cidade) && <span className="mt-1 flex items-center gap-1.5 text-sm text-slate-500"><MapPin size={14} className="text-nevoa" /> {[e.bairro, e.cidade].filter(Boolean).join(', ')}</span>}
+              <span className="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
                 {e.fase && <span className="rounded-md bg-creme px-2 py-1">{e.fase}</span>}
                 {e.previsaoEntrega && <span className="rounded-md bg-creme px-2 py-1">Entrega {e.previsaoEntrega}</span>}
                 <span className="rounded-md bg-creme px-2 py-1">{e.unidades === null ? 'Unidades não carregadas' : e.unidades ? `${e.unidadesDisponiveis}/${e.unidades} unidades disponíveis` : 'Sem tabela de unidades'}</span>
-              </div>
+              </span>
+              <span className="mt-4 flex items-center gap-1 text-sm font-semibold text-oceano group-hover:text-atlantico">Abrir venda <ChevronRight size={16} /></span>
+              </button>
             </li>
           ))}
         </ul>
       </main>
+
+      {aberto && <PainelEmpreendimento empreendimento={aberto} aoFechar={fecharPainel} aoExpirarSessao={aoSair} />}
     </div>
   );
 }

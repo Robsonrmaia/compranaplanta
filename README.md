@@ -40,6 +40,39 @@ App para a documentação de compra de imóvel na planta:
 - Sem configuração completa, o acesso falha fechado (503).
 - Documentos pessoais (a partir do PR 2): bucket privado, links assinados de curta duração, nada público.
 
+## Vendas e convites do cliente
+
+- No painel, tocar num empreendimento abre as unidades, a **Nova venda** e as vendas já abertas.
+- Nova venda: unidade (ou a definir), nome e WhatsApp do cliente e validade do link (3, 7, 15 ou 30 dias).
+- O convite é um link sem senha (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda só o SHA-256 dele.
+- Venda e primeiro convite nascem juntos numa só transação (`compra_criar_venda_com_convite`), com chave de idempotência gerada pelo painel. Repetir o mesmo envio devolve a venda existente **sem mexer em convite**: o link entregue continua valendo e um link cancelado continua cancelado. O link original não volta (só o hash fica no banco); para recuperar, o administrador gera um novo link de forma explícita.
+- Envio com resultado incerto (rede caiu, erro do servidor, página recarregada, painel fechado): o painel guarda só a chave do envio, no `sessionStorage` da aba, por até 24 h, sem nome, telefone, link ou token. Antes de enviar de novo (e ao reabrir o painel), pergunta ao servidor (`consultar_envio`) se aquela chave já criou a venda; se criou, mostra a venda e oferece gerar novo link, sem duplicar.
+- Um convite aberto por venda. Criar, renovar (`compra_criar_convite`), cancelar (`compra_cancelar_convites`) e abrir (`compra_abrir_convite`) travam a venda primeiro e o convite depois. A abertura confere validade com `clock_timestamp()` **depois** das travas: convite que expira durante a espera não abre. Venda encerrada ou em eliminação não recebe link novo e seus links deixam de abrir (também barrado por gatilho no banco).
+- A abertura pelo cliente (`POST /api/convite`) confere método, Origin, tamanho, JSON e formato do token antes de qualquer consulta; só então consome o limite por IP (30 em 15 min). Responde igual para link inexistente, expirado, cancelado ou de venda encerrada.
+- Todas as rotas aceitam só `application/json`, medem o corpo efetivo e recusam campos inesperados. Os logs registram só contexto de uma lista fechada, código de erro validado e um identificador de diagnóstico (devolvido na resposta de erro); nunca a mensagem original da exceção.
+- Permissões mínimas: RLS ligado e nenhuma política nas 6 tabelas; nada para `anon`/`authenticated`; para a `service_role`, gravação por coluna (em `compra_convites`, atualização só de `revogado_em`, `ultimo_acesso_em` e `acessos`). Os privilégios gerais da `service_role` no CRM não mudam.
+
+### LGPD: retenção, bloqueios e eliminação
+
+- Nada é apagado automaticamente. Prazos de retenção ficam em `compra_retencao`, vazios até aprovação (quem aprovou, quando e fundamento).
+- `compra_bloqueios_legais`: obrigação de conservação, disputa contratual ou outra necessidade legal. Bloqueio ativo impede começar e concluir a eliminação.
+- `lib/server/eliminacao.ts` (sem rota nem botão ainda): exige venda encerrada, sem bloqueio e com prazo aprovado e cumprido, ou exceção com quem autorizou e fundamento. Marca a venda como "eliminação em andamento" (não reabre, não recebe convite nem documento), apaga os arquivos no Storage e só então o banco confere que nada sobrou, apaga os registros dos documentos e remove os dados pessoais. Pedido já concluído devolve o resultado anterior sem refazer nada. Códigos distintos: `retencao_nao_cumprida`, `bloqueio_legal`, `venda_incompativel`, `arquivos_restantes`, `pedido_inexistente`, `invalido`, `falha`.
+- Depois da eliminação ficam empreendimento, unidade, status e datas. A venda fica **pseudonimizada, não anônima**: esses dados ainda permitem reidentificar por cruzamento com o CRM. O motivo é uma categoria (sem texto livre) e a lista de caminhos é limpa ao concluir.
+
+### Requisitos obrigatórios para a futura rota de upload
+
+O Storage roda fora da transação do banco, então a rota de upload precisa:
+
+1. Antes de enviar, conferir no banco que a venda aceita documento (aberta, sem eliminação em andamento, dados não removidos).
+2. Gravar o arquivo sob `<venda_id>/<uuid>.<ext>` e só depois inserir o registro em `compra_documentos`.
+3. Se o registro for recusado (o gatilho barra venda em eliminação) ou falhar, **apagar o arquivo recém-enviado** antes de responder.
+4. Ter teste de concorrência upload x eliminação. Hoje a conclusão da eliminação recusa se achar arquivo sob o prefixo da venda, mas um upload que termine entre essa conferência e o fim da transação só é desfeito pelo passo 3. A integração ainda não foi testada porque o upload não existe.
+
+### Migração e reversão
+
+- Tabelas `compra_vendas`, `compra_convites`, `compra_documentos`, `compra_retencao`, `compra_bloqueios_legais`, `compra_eliminacoes` e bucket privado `compra-documentos`: migração em `supabase/migrations/20261212190000_compra_vendas_convites.sql`, **aplicada somente com autorização**, numa única transação, com `lock_timeout` de 5 s para não enfileirar gravações do CRM. Enquanto não for aplicada, o painel mostra as unidades e avisa que as vendas estão pendentes.
+- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige duas confirmações, inclusive o número de vendas). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; se algo mudou depois da conferência, o B recusa.
+
 ## Variáveis de ambiente (Vercel)
 
 Veja `.env.example`. Todas são só de servidor; não use prefixo `VITE_`.

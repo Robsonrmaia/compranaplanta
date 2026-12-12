@@ -10,6 +10,7 @@ import {
 } from '../lib/server/session.js';
 import { chaveIp, obterLimiteStore, REGRAS_LOGIN } from '../lib/server/limite.js';
 import { rota } from '../lib/server/http.js';
+import { logErro } from '../lib/server/log.js';
 
 async function handler(req: any, res: any) {
   const action = String(req.body?.action || 'login');
@@ -34,7 +35,7 @@ async function handler(req: any, res: any) {
   // Sem senha configurada ou sem segredo de sessão, ninguém entra (falha fechada).
   const adminPassword = String(process.env.COMPRA_ADMIN_PASSWORD || '').trim();
   if (!adminPassword || !isSessionConfigured()) {
-    console.error('[auth] configuração de acesso incompleta');
+    logErro('auth configuracao');
     return res.status(503).json({ success: false, error: 'Acesso indisponível. Avise o administrador.' });
   }
 
@@ -55,7 +56,7 @@ async function handler(req: any, res: any) {
     const global = await store.consumir('cnp:login:global', g.limite, g.janelaSeg, g.bloqueioSeg, g.bloqueioMaxSeg);
     if (!global.permitido) return recusar(global.retryAfter);
   } catch {
-    console.error('[auth] limitador de tentativas indisponível');
+    logErro('auth limitador');
     return res.status(503).json({ success: false, error: 'Acesso indisponível. Tente novamente em instantes.' });
   }
 
@@ -63,11 +64,11 @@ async function handler(req: any, res: any) {
     return res.status(401).json({ success: false, error: 'Senha incorreta.' });
   }
 
-  await store.zerar(chaveDoIp).catch(() => console.warn('[auth] não zerou contador'));
+  await store.zerar(chaveDoIp).catch((e: unknown) => { logErro('auth zerar contador', e); });
   const token = createAdminSession();
   setSessionCookie(res, token);
   return res.status(200).json({ success: true, role: 'admin', csrfToken: csrfDoCookie(token) });
 }
 
 // Login, status e logout exigem Origin exato do app (contra login/logout forçados por outro site).
-export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 8 * 1024 });
+export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 2 * 1024, campos: ['action', 'password'] });
