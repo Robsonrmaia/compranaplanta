@@ -12,7 +12,7 @@ export function fakeReq(opts: { method?: string; body?: any; headers?: Record<st
   return {
     method: opts.method || 'POST',
     body: opts.body || {},
-    headers: { host: 'compranaplanta.vercel.app', 'x-forwarded-proto': 'https', ...(opts.headers || {}) },
+    headers: { host: 'compranaplanta.vercel.app', 'x-forwarded-proto': 'https', ...((opts.method || 'POST') === 'GET' ? {} : { 'content-type': 'application/json' }), ...(opts.headers || {}) },
   };
 }
 
