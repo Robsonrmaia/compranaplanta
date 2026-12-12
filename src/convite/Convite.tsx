@@ -13,7 +13,7 @@ import { documentosNecessarios } from './rotulos';
 import { fichaVazia, gravarCampo, lerCampo, type ChaveCampo, type DadosConvite, type Ficha, type TipoDocumento } from './tipos';
 import { Logo } from './ui';
 
-/** Quem lê os documentos. Na demonstração é simulado; no convite real chama a API (próxima etapa). */
+/** Quem lê os documentos. Na demonstração é simulado; no convite real fica travado até a rota de upload existir. */
 export type Leitor = (tipo: TipoDocumento, arquivos: File[]) => Promise<Partial<Record<ChaveCampo, string>>>;
 
 const ABAS: Aba[] = [
@@ -23,8 +23,8 @@ const ABAS: Aba[] = [
   { id: 'envio', rotulo: 'Envio' },
 ];
 
-export function Convite({ convite, leitor, enviar, demonstracao }: {
-  convite: DadosConvite; leitor: Leitor; enviar: (ficha: Ficha) => Promise<void>; demonstracao?: boolean;
+export function Convite({ convite, leitor, enviar, demonstracao, aviso }: {
+  convite: DadosConvite; leitor: Leitor; enviar: (ficha: Ficha) => Promise<void>; demonstracao?: boolean; aviso?: string;
 }) {
   const reduzir = useReducedMotion();
   const [slides, setSlides] = useState<Slide[]>([]);
@@ -121,6 +121,9 @@ export function Convite({ convite, leitor, enviar, demonstracao }: {
               <h1 className="mt-2 font-display text-3xl text-creme sm:text-4xl">
                 Olá, <span className="texto-ouro italic">{convite.primeiroNome}</span>. Esta é a sua pasta.
               </h1>
+              {aviso && fase === 'pasta' && (
+                <p role="note" className="mt-4 max-w-2xl rounded-2xl border border-areia/30 bg-creme/10 px-4 py-3 text-sm leading-relaxed text-creme/90 backdrop-blur">{aviso}</p>
+              )}
             </motion.div>
 
             <Pasta abas={ABAS} atual={fase === 'enviado' ? 'envio' : etapa} concluidas={fase === 'enviado' ? new Set(ABAS.map((a) => a.id)) : concluidas} aoIr={(id) => fase === 'pasta' && ir(id)}>
