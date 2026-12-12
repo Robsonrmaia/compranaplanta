@@ -10,15 +10,25 @@ App para a documentação de compra de imóvel na planta:
 
 | PR | Conteúdo | Estado |
 |----|----------|--------|
-| 1 | Base do app, login administrativo, lista de empreendimentos da Central de Lançamentos | este PR |
-| 2 | Tabelas `compra_*` e bucket privado de documentos (migração só com autorização) | próximo |
+| 1 | Base do app, login administrativo, lista de empreendimentos da Central de Lançamentos | PR #1 |
+| 1b | Experiência visual do convite do cliente (pasta premium, motion), em demonstração | PR #2 |
+| 2 | Tabelas `compra_*`, convites com token e expiração, bucket privado de documentos (migração só com autorização) | próximo |
 | 3 | Formulário do cliente por link, upload e extração dos documentos | |
 | 4 | Painel das fichas, conferência e exportações | |
 | 5 | Ficha HTML por construtora para impressão | |
 
+## Convite do cliente
+
+- Link pessoal, sem senha, com validade. O cliente abre a "pasta do comprador": capa em 3D, fundo azul com os empreendimentos publicados passando quase transparentes (fade e zoom lento) e parallax.
+- Ordem: 1) nome e CPF (e do cônjuge, se casado ou em união estável); 2) anexar documentos, que preenchem a ficha sozinhos; 3) conferir e completar; 4) aceite LGPD e envio.
+- A leitura nunca sobrescreve o que o cliente digitou. Campos lidos aparecem marcados em dourado.
+- `/convite/demonstracao` existe só fora da produção e não envia nada: a leitura é simulada.
+- `GET /api/vitrine` é público e só devolve nome, bairro/cidade e imagens já públicas do bucket `lancamentos` de empreendimentos publicados.
+- Respeita "reduzir movimento" do sistema.
+
 ## Stack
 
-- React 19 + Vite + TypeScript + Tailwind 4 (identidade Sonho & Mar: Atlântico, Oceano, Maré, Areia, Creme, Névoa; Playfair Display + Inter).
+- React 19 + Vite + TypeScript + Tailwind 4 (identidade Sonho & Mar: Atlântico, Oceano, Maré, Areia, Creme, Névoa; Playfair Display + Inter) e `motion` para animações (carregado só na tela do cliente).
 - Funções da Vercel em `api/`, com código de servidor em `lib/server/`.
 - Supabase do CRM (`jgjwnjlkgaswbnhysmdt`), acessado **somente pelo servidor** com a service role. O navegador nunca recebe chave do Supabase.
 

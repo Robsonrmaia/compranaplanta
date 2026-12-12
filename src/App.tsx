@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, definirCsrf } from './lib/api';
 import AdminLogin from './pages/AdminLogin';
 import AdminHome from './pages/AdminHome';
 import NaoEncontrado from './pages/NaoEncontrado';
+// A tela do cliente fica num pedaço separado do código (motion só carrega para quem abre o convite).
+const ConviteDemo = lazy(() => import('./convite/ConviteDemo'));
+const ConviteIndisponivel = lazy(() => import('./convite/ConviteIndisponivel'));
+const fundoCarregando = <div className="min-h-screen bg-atlantico" />;
 
 type Estado = 'carregando' | 'deslogado' | 'logado';
 
@@ -26,10 +30,13 @@ function Admin() {
 
 export default function App() {
   const caminho = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (caminho === '/' ) {
+  if (caminho === '/') {
     window.location.replace('/admin');
     return null;
   }
   if (caminho === '/admin') return <Admin />;
+  if (caminho === '/convite/demonstracao' && __DEMO_CONVITE__) return <Suspense fallback={fundoCarregando}><ConviteDemo /></Suspense>;
+  // Convites reais chegam na etapa das tabelas; até lá todo link de convite cai na tela de indisponível.
+  if (caminho.startsWith('/convite/')) return <Suspense fallback={fundoCarregando}><ConviteIndisponivel /></Suspense>;
   return <NaoEncontrado />;
 }
