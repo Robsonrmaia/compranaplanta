@@ -1,15 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { MessageCircle } from 'lucide-react';
-import { Convite, type Leitor } from './Convite';
+import { Convite } from './Convite';
 import ConviteIndisponivel from './ConviteIndisponivel';
 import { FundoVitrine } from './FundoVitrine';
 import { Logo } from './ui';
-import { abrirConvite, MENSAGEM_DOCUMENTOS_BLOQUEADOS, MENSAGEM_ENVIO_BLOQUEADO, tokenDoLink, type ResultadoAbertura } from './link';
-
-/** Leitura e envio ficam travados até a rota de upload existir: nenhum arquivo nem dado sai do aparelho. */
-const leitorBloqueado: Leitor = async () => { throw new Error(MENSAGEM_DOCUMENTOS_BLOQUEADOS); };
-const enviarBloqueado = async () => { throw new Error(MENSAGEM_ENVIO_BLOQUEADO); };
+import { abrirConvite, tokenDoLink, type ResultadoAbertura } from './link';
 
 function Aviso({ titulo, texto, children }: { titulo: string; texto: string; children?: ReactNode }) {
   return (
@@ -84,7 +80,7 @@ function Verificar({ token }: { token: string }) {
     );
   }
   return (
-    <Convite convite={resultado.convite} leitor={leitorBloqueado} enviar={enviarBloqueado}
-      aviso="Nesta etapa você pode conferir o convite e preencher a ficha. O envio de documentos e da ficha será liberado em breve; por enquanto nada sai do seu aparelho." />
+    <Convite convite={resultado.convite}
+      aviso="Você pode preencher e revisar a ficha no aparelho. O envio está fechado. Ao sair ou recarregar, as alterações serão perdidas." />
   );
 }

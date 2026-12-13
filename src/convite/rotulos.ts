@@ -21,15 +21,15 @@ export function documentosNecessarios(estadoCivil: string, nomeConjuge: string):
   const lista: DefinicaoDocumento[] = [
     { tipo: 'foto_titular', titulo: 'Documento com foto', dica: 'RG ou CNH, frente e verso. Uma foto do celular serve.', obrigatorio: true, dono: 'titular' },
     { tipo: 'residencia', titulo: 'Comprovante de residência', dica: 'Conta de luz, água, internet ou telefone dos últimos 3 meses.', obrigatorio: true, dono: 'titular' },
-    { tipo: 'renda_titular', titulo: 'Comprovante de renda', dica: 'Últimos 3 contracheques ou extratos. Se preferir, envie depois.', obrigatorio: false, dono: 'titular' },
+    { tipo: 'renda_titular', titulo: 'Comprovante de renda', dica: 'Últimos 3 contracheques ou extratos. Use somente se precisar comprovar renda.', obrigatorio: false, dono: 'titular' },
   ];
   if (estadoCivil === 'casado' || estadoCivil === 'uniao_estavel') {
     const quem = nomeConjuge.trim().split(/\s+/)[0] || 'cônjuge';
     lista.push(
       { tipo: 'foto_conjuge', titulo: `Documento com foto de ${quem}`, dica: 'RG ou CNH, frente e verso.', obrigatorio: true, dono: 'conjuge' },
       estadoCivil === 'casado'
-        ? { tipo: 'casamento', titulo: 'Certidão de casamento', dica: 'Se houver pacto antenupcial, anexe junto.', obrigatorio: true, dono: 'conjuge' }
-        : { tipo: 'casamento', titulo: 'Declaração de união estável', dica: 'Se tiverem escritura ou declaração, anexe aqui.', obrigatorio: false, dono: 'conjuge' },
+        ? { tipo: 'casamento', titulo: 'Certidão de casamento', dica: 'Se houver pacto antenupcial, guarde-o junto.', obrigatorio: true, dono: 'conjuge' }
+        : { tipo: 'casamento', titulo: 'Declaração de união estável', dica: 'Separe a escritura ou declaração, se houver.', obrigatorio: false, dono: 'conjuge' },
       { tipo: 'renda_conjuge', titulo: `Comprovante de renda de ${quem}`, dica: 'Só se a renda for somar na compra.', obrigatorio: false, dono: 'conjuge' },
     );
   }

@@ -48,7 +48,7 @@ export function Complementos({ ficha, lidos, alterarCampo, voltar, avancar }: {
         titulo="Confira e complete"
         texto={totalLidos
           ? <>Preenchemos <strong className="text-atlantico">{totalLidos} campos</strong> a partir dos seus documentos. Eles aparecem marcados em dourado.</>
-          : 'Preencha os dados abaixo. Se anexar os documentos, boa parte vem preenchida.'}
+          : 'Preencha os dados abaixo. Para usar a leitura local, volte à etapa Documentos.'}
       />
       <div className="space-y-9">
         {blocos.map((b, ib) => (
