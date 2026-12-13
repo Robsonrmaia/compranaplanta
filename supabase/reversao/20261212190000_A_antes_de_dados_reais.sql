@@ -24,6 +24,10 @@ lock table public.compra_vendas, public.compra_convites, public.compra_documento
 
 do $$
 begin
+  if exists (select from pg_catalog.pg_attribute where attrelid='public.compra_vendas'::regclass
+             and attname='recebimento' and not attisdropped) then
+    raise exception 'Desfaca a proposta de recebimento antes da reversao geral';
+  end if;
   if exists (select 1 from storage.objects where bucket_id = 'compra-documentos') then
     raise exception 'reversao A: ha arquivos no bucket compra-documentos';
   end if;

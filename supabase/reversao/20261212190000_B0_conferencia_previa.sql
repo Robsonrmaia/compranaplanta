@@ -41,6 +41,10 @@ declare
   v_pare         boolean;
   v_decidir      boolean;
 begin
+  if exists (select from pg_catalog.pg_attribute where attrelid='public.compra_vendas'::regclass
+             and attname='recebimento' and not attisdropped) then
+    raise notice 'RESULTADO: PARE. Desfaca a proposta de recebimento antes da reversao geral.'; return;
+  end if;
   select count(*),
          count(*) filter (where status not in ('concluida', 'cancelada')),
          count(*) filter (where dados_removidos_em is null),
