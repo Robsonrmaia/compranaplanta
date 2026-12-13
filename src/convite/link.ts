@@ -59,9 +59,3 @@ export async function abrirConvite(token: string, codigo: string, buscar: typeof
     return { tipo: 'erro' };
   }
 }
-
-/** Enquanto a rota de upload não existir, nada sai do aparelho do cliente. */
-export const MENSAGEM_DOCUMENTOS_BLOQUEADOS =
-  'O envio de documentos será liberado em breve. Seu arquivo não saiu do seu aparelho.';
-export const MENSAGEM_ENVIO_BLOQUEADO =
-  'O envio da ficha será liberado em breve. Nada foi enviado. A Sonho & Mar avisa você quando estiver pronto.';

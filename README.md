@@ -3,7 +3,7 @@
 App para a documentação de compra de imóvel na planta:
 
 1. A equipe gera um link por venda (empreendimento, unidade, condição de pagamento).
-2. O cliente anexa RG/CNH, CPF, comprovante de residência e certidão de estado civil; a IA preenche os dados e ele só completa o restante.
+2. O cliente pode ler documentos localmente, escolher sugestões e completar os dados. O recebimento pela equipe permanece desativado.
 3. No painel, a equipe confere a ficha, exporta (JSON, CSV, pacote para agente preencher o site da construtora) e gera a ficha em HTML no modelo de cada construtora para impressão.
 
 ## Etapas
@@ -13,9 +13,9 @@ App para a documentação de compra de imóvel na planta:
 | 1 | Login e empreendimentos da Central de Lançamentos | PR #1 em produção |
 | 2 | Venda, convite com expiração, banco e bucket privado | PR #3 em produção |
 | 3 | Pasta do comprador e abertura pelo link real | Integra #2, #4 e #5 com código separado. Envio bloqueado |
-| 4 | Verificação do comprador, documentos privados, leitura e envio | Pendente |
+| 4 | Verificação do comprador, documentos privados, leitura e envio | Código de acesso e leitura local disponíveis. Recebimento pendente |
 | 5 | Painel de conferência, exportação e preenchimento assistido | Pendente |
-| 6 | Ficha HTML por construtora para impressão | Pendente |
+| 6 | Ficha HTML por construtora para impressão | Modelos de demonstração. Falta validar os originais |
 
 ### Critérios para a próxima entrega
 
@@ -28,9 +28,10 @@ App para a documentação de compra de imóvel na planta:
 ## Convite do cliente
 
 - Link pessoal com código de oito dígitos e validade. O cliente abre a "pasta do comprador": capa em 3D, fundo azul com os empreendimentos publicados passando quase transparentes (fade e zoom lento) e parallax.
-- Ordem: 1) nome e CPF (e do cônjuge, se casado ou em união estável); 2) anexar documentos, que preenchem a ficha sozinhos; 3) conferir e completar; 4) aceite LGPD e envio.
-- A leitura nunca sobrescreve o que o cliente digitou. Campos lidos aparecem marcados em dourado.
-- `/convite/demonstracao` existe só fora da produção e não envia nada: a leitura é simulada.
+- Em Identificação ou Documentos, abra **Preencher a partir de um documento**, selecione o tipo e escolha os arquivos. Fotos e páginas digitalizadas usam Tesseract em português. PDF com camada de texto usa PDF.js. O navegador busca o leitor no próprio domínio sob demanda.
+- Limites por leitura de seis páginas e 8 MB por arquivo. O reconhecimento depende da nitidez e de rótulos legíveis. Não comprova identidade ou autenticidade. Teste com dados fictícios.
+- O comprador marca as sugestões que deseja usar. Campos existentes são preservados. Fechar ou atualizar a página perde as edições. O leitor não envia os arquivos nem os dados extraídos.
+- A demonstração em `/convite/demonstracao` existe só fora da produção e usa o mesmo leitor.
 - `GET /api/vitrine` é público e só devolve nome, bairro/cidade e imagens já públicas do bucket `lancamentos` de empreendimentos publicados.
 - Respeita "reduzir movimento" do sistema.
 
