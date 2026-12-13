@@ -8,17 +8,35 @@ App para a documentação de compra de imóvel na planta:
 
 ## Etapas
 
-| PR | Conteúdo | Estado |
+| Etapa | Entrega | Situação em 13/12/2026 |
 |----|----------|--------|
-| 1 | Base do app, login administrativo, lista de empreendimentos da Central de Lançamentos | este PR |
-| 2 | Tabelas `compra_*` e bucket privado de documentos (migração só com autorização) | próximo |
-| 3 | Formulário do cliente por link, upload e extração dos documentos | |
-| 4 | Painel das fichas, conferência e exportações | |
-| 5 | Ficha HTML por construtora para impressão | |
+| 1 | Login e empreendimentos da Central de Lançamentos | PR #1 em produção |
+| 2 | Venda, convite com expiração, banco e bucket privado | PR #3 em produção |
+| 3 | Pasta do comprador e abertura pelo link real | Integra #2, #4 e #5 com código separado. Envio bloqueado |
+| 4 | Verificação do comprador, documentos privados, leitura e envio | Pendente |
+| 5 | Painel de conferência, exportação e preenchimento assistido | Pendente |
+| 6 | Ficha HTML por construtora para impressão | Pendente |
+
+### Critérios para a próxima entrega
+
+- Antes de receber documentos reais, separar o acesso ao banco do CRM, validar o firewall e aprovar prazos de guarda por finalidade. Documentar responsável, fundamento, início da contagem e exceções. Manter a eliminação automática desligada.
+- Confirmar o comprador por um canal previamente verificado antes de revelar dados da venda. Limitar tentativas, expirar o código e invalidar a autorização quando o convite for revogado. Sem canal confirmado, encaminhar à equipe.
+- Configurar a lista exigida por construtora e tipo de compra. Começar pela identificação, comprovante de residência e estado civil. Solicitar dados do cônjuge e renda quando aplicável. Explicar o uso antes da coleta.
+- Validar conteúdo, tamanho e quantidade no servidor, isolar arquivos até a inspeção e testar a corrida com a eliminação descrita abaixo. A leitura deve sugerir campos com origem identificável, preservar edições e pedir confirmação antes do envio.
+- Testar com dados fictícios a sequência de revisão, exportação mínima para o agente e impressão no modelo da construtora. Exigir conferência humana antes de transmitir a proposta ao portal.
+
+## Convite do cliente
+
+- Link pessoal com código de oito dígitos e validade. O cliente abre a "pasta do comprador": capa em 3D, fundo azul com os empreendimentos publicados passando quase transparentes (fade e zoom lento) e parallax.
+- Ordem: 1) nome e CPF (e do cônjuge, se casado ou em união estável); 2) anexar documentos, que preenchem a ficha sozinhos; 3) conferir e completar; 4) aceite LGPD e envio.
+- A leitura nunca sobrescreve o que o cliente digitou. Campos lidos aparecem marcados em dourado.
+- `/convite/demonstracao` existe só fora da produção e não envia nada: a leitura é simulada.
+- `GET /api/vitrine` é público e só devolve nome, bairro/cidade e imagens já públicas do bucket `lancamentos` de empreendimentos publicados.
+- Respeita "reduzir movimento" do sistema.
 
 ## Stack
 
-- React 19 + Vite + TypeScript + Tailwind 4 (identidade Sonho & Mar: Atlântico, Oceano, Maré, Areia, Creme, Névoa; Playfair Display + Inter).
+- React 19 + Vite + TypeScript + Tailwind 4 (identidade Sonho & Mar: Atlântico, Oceano, Maré, Areia, Creme, Névoa; Playfair Display + Inter) e `motion` para animações (carregado só na tela do cliente).
 - Funções da Vercel em `api/`, com código de servidor em `lib/server/`.
 - Supabase do CRM (`jgjwnjlkgaswbnhysmdt`), acessado **somente pelo servidor** com a service role. O navegador nunca recebe chave do Supabase.
 
@@ -28,17 +46,19 @@ App para a documentação de compra de imóvel na planta:
 - Gravações exigem Origin exato do app e token CSRF vinculado à sessão (`X-CSRF-Token`).
 - Login com limite atômico de tentativas por IP e global, usando as funções SQL `crm_limite_consumir`/`crm_limite_zerar` já existentes no projeto (chaves com prefixo `cnp:`). IP pseudonimizado com HMAC.
 - Sem configuração completa, o acesso falha fechado (503).
-- Documentos pessoais (a partir do PR 2): bucket privado, links assinados de curta duração, nada público.
+- Documentos pessoais (estrutura do PR #3): bucket privado, links assinados de curta duração, nada público.
 
 ## Vendas e convites do cliente
 
 - No painel, tocar num empreendimento abre as unidades, a **Nova venda** e as vendas já abertas.
 - Nova venda: unidade (ou a definir), nome e WhatsApp do cliente e validade do link (3, 7, 15 ou 30 dias).
-- O convite é um link sem senha (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda só o SHA-256 dele.
+- O convite exige um código e um link (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda o HMAC-SHA-256 do par, no campo existente. A emissão e a renovação mostram o código no painel uma única vez. A mensagem preparada para o WhatsApp contém apenas o link e a saudação. Após confirmar a identidade, comunique o código por outro canal já verificado, por exemplo por telefone. Sem essa confirmação, suspenda a entrega.
+- O código é reutilizável enquanto o convite estiver ativo. A equipe controla a entrega. O sistema ainda não comprova automaticamente a posse do telefone. A renovação ou o cancelamento invalida o par nas próximas aberturas. A tela já aberta precisa de nova validação no servidor a cada operação futura com documentos.
+- Publicação: configurar `COMPRA_CONVITE_SECRET` com 32 bytes aleatórios por ambiente, sem reutilizar a chave de sessão. A troca da chave invalida os convites do ambiente. Antes da transição, identificar convites antigos, revogá-los e reemitir os necessários. Verificar se versões antigas ainda estão acessíveis. Um convite anterior, sem código, não abre nesta versão. Não publicar o PR #4 isoladamente.
 - Venda e primeiro convite nascem juntos numa só transação (`compra_criar_venda_com_convite`), com chave de idempotência gerada pelo painel. Repetir o mesmo envio devolve a venda existente **sem mexer em convite**: o link entregue continua valendo e um link cancelado continua cancelado. O link original não volta (só o hash fica no banco); para recuperar, o administrador gera um novo link de forma explícita.
 - Envio com resultado incerto (rede caiu, erro do servidor, página recarregada, painel fechado): o painel guarda só a chave do envio, no `sessionStorage` da aba, por até 24 h, sem nome, telefone, link ou token. Antes de enviar de novo (e ao reabrir o painel), pergunta ao servidor (`consultar_envio`) se aquela chave já criou a venda; se criou, mostra a venda e oferece gerar novo link, sem duplicar.
 - Um convite aberto por venda. Criar, renovar (`compra_criar_convite`), cancelar (`compra_cancelar_convites`) e abrir (`compra_abrir_convite`) travam a venda primeiro e o convite depois. A abertura confere validade com `clock_timestamp()` **depois** das travas: convite que expira durante a espera não abre. Venda encerrada ou em eliminação não recebe link novo e seus links deixam de abrir (também barrado por gatilho no banco).
-- A abertura pelo cliente (`POST /api/convite`) confere método, Origin, tamanho, JSON e formato do token antes de qualquer consulta; só então consome o limite por IP (30 em 15 min). Responde igual para link inexistente, expirado, cancelado ou de venda encerrada.
+- A abertura pelo cliente (`POST /api/convite`) confere método, Origin, tamanho, JSON e formato do token e do código antes de qualquer consulta. Consome os limites por IP (30 em 15 min) e por convite (5 em 15 min), incluindo aberturas bem-sucedidas. Responde igual para link inexistente, expirado, cancelado ou de venda encerrada.
 - Todas as rotas aceitam só `application/json`, medem o corpo efetivo e recusam campos inesperados. Os logs registram só contexto de uma lista fechada, código de erro validado e um identificador de diagnóstico (devolvido na resposta de erro); nunca a mensagem original da exceção.
 - Permissões mínimas: RLS ligado e nenhuma política nas 6 tabelas; nada para `anon`/`authenticated`; para a `service_role`, gravação por coluna (em `compra_convites`, atualização só de `revogado_em`, `ultimo_acesso_em` e `acessos`). Os privilégios gerais da `service_role` no CRM não mudam.
 
@@ -61,7 +81,7 @@ O Storage roda fora da transação do banco, então a rota de upload precisa:
 ### Migração e reversão
 
 - Tabelas `compra_vendas`, `compra_convites`, `compra_documentos`, `compra_retencao`, `compra_bloqueios_legais`, `compra_eliminacoes` e bucket privado `compra-documentos`: migração em `supabase/migrations/20261212190000_compra_vendas_convites.sql`, **aplicada somente com autorização**, numa única transação, com `lock_timeout` de 5 s para não enfileirar gravações do CRM. Enquanto não for aplicada, o painel mostra as unidades e avisa que as vendas estão pendentes.
-- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige duas confirmações, inclusive o número de vendas). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; se algo mudou depois da conferência, o B recusa.
+- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige confirmação explícita, contagem e código de B0). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; o B recusa se o conteúdo de qualquer uma das seis tabelas mudar. O código SHA-256 de 64 caracteres não cobre o conteúdo físico do Storage. Mantenha as gravações interrompidas, confira a exportação antes de excluir arquivos e execute B0 e B da mesma revisão.
 
 ## Variáveis de ambiente (Vercel)
 

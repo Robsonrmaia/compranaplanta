@@ -33,6 +33,9 @@ lock table public.compra_vendas, public.compra_convites, public.compra_documento
            public.compra_retencao, public.compra_bloqueios_legais, public.compra_eliminacoes
   in access exclusive mode;
 
+set local timezone = 'UTC';
+set local datestyle = 'ISO, YMD';
+
 do $$
 declare
   v_vendas integer;
@@ -54,17 +57,22 @@ begin
   if exists (select 1 from public.compra_bloqueios_legais where liberado_em is null) then
     raise exception 'reversao B: ha bloqueio legal ativo; os dados precisam ser conservados';
   end if;
-  select left(md5(concat_ws('|',
-           (select coalesce(string_agg(v.id::text || ':' || v.status || ':' || coalesce(extract(epoch from v.dados_removidos_em)::text, '-')
-                                       || ':' || coalesce(extract(epoch from v.eliminacao_iniciada_em)::text, '-'), ',' order by v.id), '')
-              from public.compra_vendas v),
-           (select coalesce(string_agg(d.id::text, ',' order by d.id), '') from public.compra_documentos d),
-           (select coalesce(string_agg(e.id::text || ':' || e.status, ',' order by e.id), '') from public.compra_eliminacoes e),
-           (select coalesce(string_agg(b.id::text || ':' || coalesce(extract(epoch from b.liberado_em)::text, '-'), ',' order by b.id), '')
-              from public.compra_bloqueios_legais b),
-           (select coalesce(extract(epoch from r.aprovado_em)::text, '-') || ':' || coalesce(r.dias_apos_conclusao::text, '-')
-                   || ':' || coalesce(r.dias_apos_cancelamento::text, '-') from public.compra_retencao r))), 16)
-    into v_codigo;
+  -- Mesma ordem e serialização em B0 e B. Só os resumos das linhas entram na agregação.
+  -- O Storage deve ser esvaziado entre as etapas e é conferido à parte.
+  select encode(sha256(convert_to(concat_ws('|',
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_vendas t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_convites t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_documentos t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_retencao t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_bloqueios_legais t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_eliminacoes t)
+  ), 'UTF8')), 'hex') into v_codigo;
   if coalesce(current_setting('compra.codigo_conferencia', true), '') <> v_codigo then
     raise exception 'reversao B: codigo de conferencia ausente ou desatualizado; rode a conferencia previa (B0) de novo';
   end if;

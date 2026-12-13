@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SEGREDO, fakeReq, fakeRes } from './helpers.js';
 import { criarFake } from './fake-supabase.js';
 import { definirLimiteStoreParaTestes } from '../lib/server/limite.js';
-import { gerarToken, hashToken } from '../lib/server/convites.js';
+import { gerarToken, hashConvite } from '../lib/server/convites.js';
 
 const TOKEN = gerarToken();
 let permitir = true;
@@ -12,7 +12,7 @@ let rpcErro: any = null;
 const fake = criarFake(
   () => ({ data: null, error: { message: 'a rota pública não lê tabelas' } }),
   (_n, args) => (rpcErro ? { data: null, error: rpcErro } : {
-    data: args.p_token_hash === hashToken(TOKEN)
+    data: args.p_token_hash === hashConvite(TOKEN, '01234567')
       ? [{ cliente_nome: 'Mariana Souza', empreendimento: 'Areias do Sul', unidade: '302', expira_em: '2026-12-19T12:00:00Z', ja_enviado: false }]
       : [],
     error: null,
@@ -23,17 +23,18 @@ const mod = await import('../lib/server/supabase.js');
 const { default: handler } = await import('../api/convite.js');
 
 beforeEach(() => {
-  process.env.COMPRA_SESSION_SECRET = SEGREDO; permitir = true; consultasLimite = 0; rpcErro = null; fake.chamadas.length = 0;
+  process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO; permitir = true; consultasLimite = 0; rpcErro = null; fake.chamadas.length = 0;
   definirLimiteStoreParaTestes({ async consumir() { consultasLimite++; return { permitido: permitir, tentativas: 1, retryAfter: 60 }; }, async zerar() {} });
 });
 const ORIGEM = 'https://compranaplanta.vercel.app';
-const req = (token: unknown, origin = ORIGEM, headers: Record<string, string> = {}) => fakeReq({ body: { token }, headers: { origin, ...headers } });
+const req = (token: unknown, origin = ORIGEM, headers: Record<string, string> = {}) => fakeReq({ body: { token, codigo: '01234567' }, headers: { origin, ...headers } });
 
 test('token certo abre o convite e devolve só o resumo autorizado', async () => {
   const res = fakeRes();
   await handler(req(TOKEN), res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(Object.keys(res.body.convite).sort(), ['clienteNome', 'empreendimento', 'expiraEm', 'jaEnviado', 'unidade']);
+  assert.equal(res.body.convite.clienteNome, 'Mariana');
   assert.equal(res.body.convite.empreendimento, 'Areias do Sul');
   assert.equal(res.headers['cache-control'], 'no-store');
   assert.equal(fake.chamadas.filter((c) => c.tabela).length, 0);
@@ -85,4 +86,43 @@ test('limite estourado: 429; limitador fora do ar: 503', async () => {
   await handler(req(TOKEN), res);
   assert.equal(res.statusCode, 503);
   assert.equal(fake.chamadas.length, 0);
+});
+
+test('link sozinho, código errado e código de formato inválido não revelam o comprador', async () => {
+  for (const codigo of [undefined, 12345678, null, 'abc', '1234567', '01234568']) {
+    const res = fakeRes();
+    await handler(fakeReq({ body: { token: TOKEN, codigo }, headers: { origin: ORIGEM } }), res);
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.convite, undefined);
+    assert.equal(res.body.code, 'convite_indisponivel');
+  }
+  assert.equal(fake.chamadas.length, 1);
+});
+
+test('limite por convite é independente do IP e impede até a consulta à venda', async () => {
+  const chaves: string[] = [];
+  definirLimiteStoreParaTestes({
+    async consumir(chave, limite) {
+      chaves.push(chave);
+      return { permitido: limite !== 5, tentativas: 6, retryAfter: 120 };
+    }, async zerar() {},
+  });
+  for (const ip of ['192.0.2.1', '192.0.2.2']) {
+    const res = fakeRes();
+    await handler(req(TOKEN, ORIGEM, { 'x-real-ip': ip }), res);
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.headers['retry-after'], '120');
+  }
+  assert.notEqual(chaves[0], chaves[2]);
+  assert.equal(chaves[1], chaves[3]);
+  assert.ok(!chaves.join('').includes(TOKEN));
+  assert.equal(fake.chamadas.length, 0);
+});
+
+test('ambientes com chaves distintas não abrem o mesmo convite', async () => {
+  const original = hashConvite(TOKEN, '01234567');
+  process.env.COMPRA_CONVITE_SECRET = SEGREDO + 'preview';
+  assert.notEqual(hashConvite(TOKEN, '01234567'), original);
+  delete process.env.COMPRA_CONVITE_SECRET;
+  assert.throws(() => hashConvite(TOKEN, '01234567'));
 });
