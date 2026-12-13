@@ -1,3 +1,4 @@
+import { BuscaCadastro, Assinatura } from './CadastroCompra';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Link2, MessageCircle, RefreshCw, X, XCircle } from 'lucide-react';
 import { api, ErroApi } from '../lib/api';
@@ -7,6 +8,7 @@ type Empreendimento = { id: string; nome: string; construtora: string };
 type Unidade = { id: string; rotulo: string; pavimento: string; preco: number | null; disponivel: boolean };
 type Convite = { situacao: 'aberto' | 'expirado' | 'cancelado' | 'sem_link'; expiraEm: string | null; ultimoAcesso: string | null; acessos: number };
 type Venda = {
+  email?: string;
   id: string; unidadeId: string | null; unidade: string | null; clienteNome: string; clienteWhatsapp: string | null;
   status: string; criadoEm: string; enviadaEm: string | null; convite: Convite;
 };
@@ -85,7 +87,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [linkNovo, setLinkNovo] = useState<LinkNovo | null>(null);
-  const [form, setForm] = useState({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
+  const [form, setForm] = useState({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', preencherFicha: false, email: '', profissao: '', nacionalidade: '', validadeDias: 7 });
   const painel = useRef<HTMLDivElement>(null);
 
   const falha = (e: any) => { if (e?.status === 401) aoExpirarSessao(); else setErro(e?.message || 'Algo deu errado.'); };
@@ -128,17 +130,18 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
       if (chave && await consultarPendente(chave)) return;
       if (!chave) { chave = crypto.randomUUID(); envioPendente.gravar(empreendimento.id, chave); }
       try {
-        const r = await api<{ vendaId: string; reaproveitada: boolean; codigo: string | null; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
+        const r = await api<{ vendaId: string; reaproveitada: boolean; aviso?: string; codigo: string | null; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
           method: 'POST',
-          body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
+          body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, preencherFicha: form.preencherFicha, email: form.email, profissao: form.profissao, nacionalidade: form.nacionalidade, validadeDias: form.validadeDias },
         });
         envioPendente.limpar(empreendimento.id);
+        if (r.aviso) setErro(r.aviso);
         if (r.reaproveitada || !r.link || !r.codigo) {
           setRecuperada({ vendaId: r.vendaId, clienteNome: form.clienteNome.trim(), clienteWhatsapp: r.clienteWhatsapp, linkAtivo: r.linkAtivo });
         } else {
           setLinkNovo({ vendaId: r.vendaId, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
         }
-        setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
+        setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', preencherFicha: false, email: '', profissao: '', nacionalidade: '', validadeDias: 7 });
         await carregar();
       } catch (er) {
         if (er instanceof ErroApi && er.code === 'chave_reutilizada') {
@@ -217,6 +220,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
 
           <section className="space-y-4">
             <h3 className="font-display text-xl text-atlantico">Nova venda</h3>
+            <BuscaCadastro usar={r => setForm(atual => ({ ...atual, preencherFicha: true, clienteNome: r.nome, clienteWhatsapp: r.whatsapp,
+              email: r.email, profissao: r.profissao, nacionalidade: r.nacionalidade }))} />
             <form onSubmit={criar} className="grid gap-4 rounded-2xl border border-nevoa/25 bg-white p-5 sm:grid-cols-2">
               <label className="space-y-1 sm:col-span-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Unidade</span>
@@ -239,6 +244,21 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">WhatsApp (opcional)</span>
                 <input inputMode="tel" maxLength={20} value={form.clienteWhatsapp} onChange={(e) => setForm({ ...form, clienteWhatsapp: e.target.value })}
                   className="w-full rounded-lg border border-nevoa/40 px-3 py-2.5 text-sm" placeholder="(73) 99999-9999" />
+              </label>
+              {(['email', 'profissao', 'nacionalidade'] as const).map(campo => (
+                <label key={campo} className="space-y-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ email: 'E-mail', profissao: 'Profissão', nacionalidade: 'Nacionalidade' }[campo]}</span>
+                  <input type={campo === 'email' ? 'email' : 'text'} maxLength={{ email: 200, profissao: 100, nacionalidade: 60 }[campo]}
+                    value={form[campo]} onChange={e => setForm({ ...form, [campo]: e.target.value })}
+                    className="w-full rounded-lg border border-nevoa/40 px-3 py-2.5 text-sm" />
+                </label>
+              ))}
+              <label className="self-center text-sm text-atlantico">
+                <input type="checkbox" checked={form.preencherFicha} onChange={e => setForm({ ...form, preencherFicha: e.target.checked })} />
+                {' '}Preencher a ficha do comprador
+                <span className="mt-1 block text-xs text-slate-600">{form.preencherFicha
+                  ? 'Confira se os dados acima pertencem ao comprador. Ele poderá revisá-los após validar o código. O cadastro de origem não será alterado.'
+                  : 'Sem preenchimento, a venda guarda só nome e telefone. Os demais campos serão descartados.'}</span>
               </label>
               <label className="space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Validade do link</span>
@@ -291,6 +311,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
                         )}
                       </div>
                     )}
+                    {!encerrada && <Assinatura venda={v} />}
                   </li>
                 );
               })}

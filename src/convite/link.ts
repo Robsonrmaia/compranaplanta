@@ -11,6 +11,7 @@ export const tokenDoLink = (hash: string): string | null => {
 
 /** O que POST /api/convite devolve quando o convite abre. */
 export type RespostaConvite = {
+  inicio?: DadosConvite['inicio'];
   clienteNome: string;
   empreendimento: string;
   unidade: string | null;
@@ -21,6 +22,7 @@ export type RespostaConvite = {
 export const primeiroNome = (nome: string) => String(nome || '').trim().split(/\s+/)[0] || 'cliente';
 
 export const dadosDoConvite = (c: RespostaConvite): DadosConvite => ({
+  ...(c.inicio && { inicio: c.inicio }),
   primeiroNome: primeiroNome(c.clienteNome),
   empreendimento: c.empreendimento,
   unidade: c.unidade || undefined,
