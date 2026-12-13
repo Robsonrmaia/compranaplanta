@@ -105,3 +105,10 @@ test('remove dados residuais do cônjuge ao mudar estado civil',()=>{
   ficha.regimeBens='Comunhão';
   assert.deepEqual(validarFicha(ficha),entrada().ficha);
 });
+test('sem configuração do inspetor o fluxo padrão não grava arquivos',async()=>{
+  delete process.env.COMPRA_INSPECAO_ORIGIN;
+  delete process.env.COMPRA_INSPECAO_SECRET;
+  const {db,eventos}=banco();
+  assert.equal(await receber(db,entrada()),'indisponivel');
+  assert.deepEqual(eventos,['reserva','cancelar','liberar']);
+});

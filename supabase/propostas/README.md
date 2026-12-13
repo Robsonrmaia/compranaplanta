@@ -18,6 +18,6 @@ Para reverter apenas a proposta, interromper os envios e usar `desfazer_recebime
 ## Antes da ativação
 
 - Obter autorização para a migração e homologar em ambiente isolado com o armazenamento real, inclusive MIME, tamanho, falhas parciais, expiração, bloqueios legais e concorrência. Este ensaio usou um catálogo simulado.
-- Implementar credencial restrita, inspeção em ambiente isolado, limites de requisição, firewall, conciliação operacional e prazos de guarda aprovados. A proposta ainda usa a role de servidor atual.
+- Implementar credencial restrita, homologação do [inspetor privado](../../inspecao/README.md) com antivírus real, limites de requisição, firewall, conciliação operacional e prazos de guarda aprovados. A proposta ainda usa a role de servidor atual.
 - Implementar transporte compatível com o tamanho dos arquivos, validação do convite e limites por IP e convite antes de consumir o corpo. Não encaminhar o lote inteiro como JSON. Manter a leitura local separada da seleção explícita de anexos e informar finalidade e guarda antes da transferência.
 - Definir campos e documentos obrigatórios por construtora. Validar revisão e comprovante de entrega com dados fictícios antes de expor ao cliente.

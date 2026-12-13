@@ -1,3 +1,4 @@
+import { inspecionarDocumento } from './inspecao.js';
 // Serviço interno sem rota pública. A inspeção completa é obrigatória, inclusive em homologação.
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -60,7 +61,7 @@ async function loteValido(anexos: Anexo[], f: Ficha) {
   return true;
 }
 
-export async function receber(db: SupabaseClient, entrada: Entrada, inspecionar: Inspecionar): Promise<Resultado> {
+export async function receber(db: SupabaseClient, entrada: Entrada, inspecionar: Inspecionar = inspecionarDocumento): Promise<Resultado> {
   const { token, codigo, confirmado, anexos } = entrada;
   if (!tokenComFormatoValido(token) || !codigoValido(codigo) || confirmado !== true) return 'invalido';
   const ficha = validarFicha(entrada.ficha);
