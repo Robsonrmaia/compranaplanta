@@ -8,14 +8,22 @@ App para a documentação de compra de imóvel na planta:
 
 ## Etapas
 
-| PR | Conteúdo | Estado |
+| Etapa | Entrega | Situação em 13/12/2026 |
 |----|----------|--------|
-| 1 | Base do app, login administrativo, lista de empreendimentos da Central de Lançamentos | PR #1 |
-| 1b | Experiência visual do convite do cliente (pasta premium, motion), em demonstração | PR #2 |
-| 2 | Tabelas `compra_*`, convites com token e expiração, bucket privado de documentos (migração só com autorização) | próximo |
-| 3 | Formulário do cliente por link, upload e extração dos documentos | |
-| 4 | Painel das fichas, conferência e exportações | |
-| 5 | Ficha HTML por construtora para impressão | |
+| 1 | Login e empreendimentos da Central de Lançamentos | PR #1 em produção |
+| 2 | Venda, convite com expiração, banco e bucket privado | PR #3 em produção |
+| 3 | Pasta do comprador e abertura pelo link real | PR #4 inclui o #2, em revisão. Envio bloqueado |
+| 4 | Verificação do comprador, documentos privados, leitura e envio | Pendente |
+| 5 | Painel de conferência, exportação e preenchimento assistido | Pendente |
+| 6 | Ficha HTML por construtora para impressão | Pendente |
+
+### Critérios para a próxima entrega
+
+- Antes de receber documentos reais, separar o acesso ao banco do CRM, validar o firewall e aprovar prazos de guarda por finalidade. Documentar responsável, fundamento, início da contagem e exceções. Manter a eliminação automática desligada.
+- Confirmar o comprador por um canal previamente verificado antes de revelar dados da venda. Limitar tentativas, expirar o código e invalidar a autorização quando o convite for revogado. Sem canal confirmado, encaminhar à equipe.
+- Configurar a lista exigida por construtora e tipo de compra. Começar pela identificação, comprovante de residência e estado civil. Solicitar dados do cônjuge e renda quando aplicável. Explicar o uso antes da coleta.
+- Validar conteúdo, tamanho e quantidade no servidor, isolar arquivos até a inspeção e testar a corrida com a eliminação descrita abaixo. A leitura deve sugerir campos com origem identificável, preservar edições e pedir confirmação antes do envio.
+- Testar com dados fictícios a sequência de revisão, exportação mínima para o agente e impressão no modelo da construtora. Exigir conferência humana antes de transmitir a proposta ao portal.
 
 ## Convite do cliente
 
@@ -38,7 +46,7 @@ App para a documentação de compra de imóvel na planta:
 - Gravações exigem Origin exato do app e token CSRF vinculado à sessão (`X-CSRF-Token`).
 - Login com limite atômico de tentativas por IP e global, usando as funções SQL `crm_limite_consumir`/`crm_limite_zerar` já existentes no projeto (chaves com prefixo `cnp:`). IP pseudonimizado com HMAC.
 - Sem configuração completa, o acesso falha fechado (503).
-- Documentos pessoais (a partir do PR 2): bucket privado, links assinados de curta duração, nada público.
+- Documentos pessoais (estrutura do PR #3): bucket privado, links assinados de curta duração, nada público.
 
 ## Vendas e convites do cliente
 
@@ -71,7 +79,7 @@ O Storage roda fora da transação do banco, então a rota de upload precisa:
 ### Migração e reversão
 
 - Tabelas `compra_vendas`, `compra_convites`, `compra_documentos`, `compra_retencao`, `compra_bloqueios_legais`, `compra_eliminacoes` e bucket privado `compra-documentos`: migração em `supabase/migrations/20261212190000_compra_vendas_convites.sql`, **aplicada somente com autorização**, numa única transação, com `lock_timeout` de 5 s para não enfileirar gravações do CRM. Enquanto não for aplicada, o painel mostra as unidades e avisa que as vendas estão pendentes.
-- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige duas confirmações, inclusive o número de vendas). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; se algo mudou depois da conferência, o B recusa.
+- Reversão em `supabase/reversao/` (fora da pasta de migrações), dois scripts completos e independentes: `A_antes_de_dados_reais` (recusa se houver qualquer dado) e `B_apos_uso` (exige confirmação explícita, contagem e código de B0). Ambos travam só as tabelas `compra_*` antes de conferir, recusam arquivo no bucket, e o B recusa eliminação pendente ou bloqueio legal ativo. Antes de apagar qualquer arquivo para usar o B, é obrigatório rodar `B0_conferencia_previa` (somente leitura): ela lista bloqueios legais, obrigações de conservação, eliminações pendentes e o que precisa ser exportado, e dá PARE, DECIDIR/EXPORTAR ou LIBERADO. Fora do PARE, emite um código que o B exige e recalcula; o B recusa se o conteúdo de qualquer uma das seis tabelas mudar. O código SHA-256 de 64 caracteres não cobre o conteúdo físico do Storage. Mantenha as gravações interrompidas, confira a exportação antes de excluir arquivos e execute B0 e B da mesma revisão.
 
 ## Variáveis de ambiente (Vercel)
 

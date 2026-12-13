@@ -13,16 +13,20 @@
 --                       exportação do que precisa ser guardado.
 --   LIBERADO        -> nada a conservar nem a exportar.
 -- Fora do PARE, emite um CODIGO DE CONFERENCIA. A reversão B exige esse código e recalcula: se
--- qualquer venda, documento, eliminação, bloqueio ou prazo mudar depois desta conferência, B recusa
+-- qualquer venda, convite, documento, eliminação, bloqueio ou prazo mudar depois desta conferência, B recusa
 -- e esta conferência precisa ser refeita. Apagar os arquivos do Storage não muda o código.
 
 begin transaction isolation level repeatable read read only;
+
+set local timezone = 'UTC';
+set local datestyle = 'ISO, YMD';
 
 do $$
 declare
   v_vendas       integer;
   v_abertas      integer;
   v_com_dados    integer;
+  v_convites     integer;
   v_docs         integer;
   v_arquivos     integer;
   v_bloq         integer;
@@ -44,6 +48,7 @@ begin
                             and not public.compra_prazo_cumprido(status, encerrada_em))
     into v_vendas, v_abertas, v_com_dados, v_prazo_aberto
     from public.compra_vendas;
+  select count(*) into v_convites from public.compra_convites;
   select count(*) into v_docs from public.compra_documentos;
   select count(*) into v_arquivos from storage.objects where bucket_id = 'compra-documentos';
   select count(*),
@@ -60,28 +65,33 @@ begin
   raise notice '2. Obrigacoes de conservacao: bloqueios de conservacao %; vendas encerradas com dados e prazo nao cumprido %; prazos aprovados: %; vendas ainda abertas %',
     v_bloq_cons, v_prazo_aberto, case when coalesce(v_aprovado, false) then 'sim' else 'NAO' end, v_abertas;
   raise notice '3. Eliminacoes pendentes: %', v_pendentes;
-  raise notice '4. Exportacao: vendas % (com dados pessoais %), documentos registrados %, arquivos no bucket %, historico de eliminacoes %',
-    v_vendas, v_com_dados, v_docs, v_arquivos, v_historico;
+  raise notice '4. Exportacao: vendas % (com dados pessoais %), convites %, documentos registrados %, arquivos no bucket %, historico de eliminacoes %',
+    v_vendas, v_com_dados, v_convites, v_docs, v_arquivos, v_historico;
 
   v_pare := v_bloq > 0 or v_pendentes > 0;
-  v_decidir := v_prazo_aberto > 0 or v_abertas > 0 or v_com_dados > 0 or v_docs > 0 or v_arquivos > 0 or v_historico > 0;
+  v_decidir := v_prazo_aberto > 0 or v_abertas > 0 or v_com_dados > 0 or v_convites > 0 or v_docs > 0 or v_arquivos > 0 or v_historico > 0;
 
   if v_pare then
     raise notice 'RESULTADO: PARE. Ha bloqueio legal ativo ou eliminacao pendente. Nao apague arquivos e nao rode a reversao B.';
     return;
   end if;
 
-  select left(md5(concat_ws('|',
-           (select coalesce(string_agg(v.id::text || ':' || v.status || ':' || coalesce(extract(epoch from v.dados_removidos_em)::text, '-')
-                                       || ':' || coalesce(extract(epoch from v.eliminacao_iniciada_em)::text, '-'), ',' order by v.id), '')
-              from public.compra_vendas v),
-           (select coalesce(string_agg(d.id::text, ',' order by d.id), '') from public.compra_documentos d),
-           (select coalesce(string_agg(e.id::text || ':' || e.status, ',' order by e.id), '') from public.compra_eliminacoes e),
-           (select coalesce(string_agg(b.id::text || ':' || coalesce(extract(epoch from b.liberado_em)::text, '-'), ',' order by b.id), '')
-              from public.compra_bloqueios_legais b),
-           (select coalesce(extract(epoch from r.aprovado_em)::text, '-') || ':' || coalesce(r.dias_apos_conclusao::text, '-')
-                   || ':' || coalesce(r.dias_apos_cancelamento::text, '-') from public.compra_retencao r))), 16)
-    into v_codigo;
+  -- Mesma ordem e serialização em B0 e B. Só os resumos das linhas entram na agregação.
+  -- O Storage deve ser esvaziado entre as etapas e é conferido à parte.
+  select encode(sha256(convert_to(concat_ws('|',
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_vendas t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_convites t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_documentos t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_retencao t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_bloqueios_legais t),
+    (select coalesce(string_agg(encode(sha256(convert_to(to_jsonb(t)::text, 'UTF8')), 'hex'),
+                                '' order by t.id), '') from public.compra_eliminacoes t)
+  ), 'UTF8')), 'hex') into v_codigo;
 
   if v_decidir then
     raise notice 'RESULTADO: DECIDIR/EXPORTAR. Antes de apagar arquivos: registrar a decisao (com base legal) sobre os dados ainda em prazo ou abertos e exportar o que precisa ser guardado.';
