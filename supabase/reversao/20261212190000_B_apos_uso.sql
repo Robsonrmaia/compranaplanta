@@ -41,6 +41,10 @@ declare
   v_vendas integer;
   v_codigo text;
 begin
+  if exists (select from pg_catalog.pg_attribute where attrelid='public.compra_vendas'::regclass
+             and attname='recebimento' and not attisdropped) then
+    raise exception 'Desfaca a proposta de recebimento antes da reversao geral';
+  end if;
   if coalesce(current_setting('compra.confirmo_reversao_apos_uso', true), '') <> 'APAGAR DADOS DO COMPRA NA PLANTA' then
     raise exception 'reversao B: confirmacao ausente';
   end if;

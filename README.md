@@ -107,3 +107,7 @@ Em Nova venda, a equipe busca pelo nome (mínimo de três letras) ou telefone br
 A seleção marca a opção de preencher a ficha. Revise a identidade, o contato e a finalidade antes de emitir o convite. Se a opção estiver desmarcada, só os dados básicos da venda são guardados. Os complementos vão em dados.inicio somente após criação nova, se dados estiver vazio. Falha nessa etapa não duplica a venda. Convites anteriores sem essa marcação não recebem dados adicionais. Não há sincronização de volta nem cópia de documentos.
 
 O atalho da Clicksign é manual. A equipe confere e pode copiar o contato, abre o site sem parâmetros, anexa o PDF aprovado e confirma os signatários e o envio lá. O app não gera envelopes nem verifica assinatura. Automação depende de credencial dedicada, documento final aprovado, prevenção de duplicidade e retorno de status.
+
+## Recebimento em preparação
+
+O [serviço de recebimento e sua proposta de banco](supabase/propostas/README.md) ficam isolados do convite público. A concorrência entre envio e eliminação foi testada em PostgreSQL local com o catálogo de arquivos simulado. Ainda falta a homologação com o armazenamento privado real.
