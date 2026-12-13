@@ -183,3 +183,17 @@ test('cancelar com campo de outra ação: 400', async () => {
   await handler(post({ action: 'cancelar_link', vendaId: V1, validadeDias: 3 }), res);
   assert.equal(res.statusCode, 400);
 });
+
+test('só grava complementos na venda nova, sem substituir os dados existentes', async () => {
+  const res = fakeRes();
+  await handler(post(criarBody({ preencherFicha: true, email: 'ana@example.com', profissao: 'Advogada', nacionalidade: 'Brasileira' })), res);
+  assert.equal(res.statusCode, 201);
+  const atualizacao = fake.chamadas.find(c => c.op === 'update')!;
+  assert.equal(atualizacao.tabela, 'compra_vendas');
+  assert.equal(atualizacao.args[0].dados.inicio.email, 'ana@example.com');
+  assert.ok(fake.chamadas.some(c => c.op === 'eq' && c.args[0] === 'dados' && c.args[1] === '{}'));
+  fake.chamadas.length = 0;
+  reaproveitada = true;
+  await handler(post(criarBody({ preencherFicha: true, email: 'outra@example.com' })), fakeRes());
+  assert.equal(fake.chamadas.length, 1);
+});

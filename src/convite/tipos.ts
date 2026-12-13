@@ -12,7 +12,19 @@ export type ChaveCampo = `titular.${keyof Pessoa}` | `conjuge.${keyof Pessoa}` |
 
 export type TipoDocumento = 'foto_titular' | 'residencia' | 'renda_titular' | 'foto_conjuge' | 'casamento' | 'renda_conjuge';
 
+export type InicioFicha = Pick<Pessoa, 'nome' | 'whatsapp' | 'email' | 'profissao' | 'nacionalidade'>;
+export function fichaInicial(inicio?: InicioFicha) {
+  const f = fichaVazia();
+  if (inicio) {
+    for (const chave of ['nome', 'whatsapp', 'email', 'profissao', 'nacionalidade'] as const) {
+      if (typeof inicio[chave] === 'string') f.titular[chave] = inicio[chave];
+    }
+  }
+  return f;
+}
+
 export type DadosConvite = {
+  inicio?: InicioFicha;
   primeiroNome: string;
   empreendimento: string;
   unidade?: string;

@@ -11,7 +11,7 @@ import { Complementos } from './etapas/Complementos';
 import { Revisao } from './etapas/Revisao';
 import { Enviado } from './etapas/Enviado';
 import { documentosNecessarios } from './rotulos';
-import { fichaVazia, gravarCampo, lerCampo, type ChaveCampo, type DadosConvite, type Ficha, type TipoDocumento } from './tipos';
+import { fichaInicial, gravarCampo, lerCampo, type ChaveCampo, type DadosConvite, type Ficha, type TipoDocumento } from './tipos';
 import { Logo } from './ui';
 
 /** Quem lê os documentos. Na demonstração é simulado; no convite real fica travado até a rota de upload existir. */
@@ -32,7 +32,7 @@ export function Convite({ convite, leitor, enviar, demonstracao, aviso }: {
   const [fase, setFase] = useState<'capa' | 'abrindo' | 'pasta' | 'enviado'>('capa');
   const [etapa, setEtapa] = useState('identificacao');
   const [concluidas, setConcluidas] = useState<Set<string>>(new Set());
-  const [ficha, setFicha] = useState<Ficha>(fichaVazia);
+  const [ficha, setFicha] = useState<Ficha>(() => fichaInicial(convite.inicio));
   const [lidos, setLidos] = useState<Set<ChaveCampo>>(new Set());
   const [documentos, setDocumentos] = useState<Partial<Record<TipoDocumento, EstadoDocumento>>>({});
 

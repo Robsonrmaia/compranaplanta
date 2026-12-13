@@ -98,3 +98,11 @@ npm install
 npm test        # testes de sessão, CSRF, login e normalização
 npm run build   # testes + typecheck + build
 ```
+
+## Reutilização de cadastro e assinatura
+
+Em Nova venda, a equipe busca pelo nome (mínimo de três letras) ou telefone brasileiro completo. O endpoint administrativo POST /api/cadastros exige sessão, origem e CSRF, aplica limite de consultas e restringe a busca aos 12 resultados mais recentes de cada fonte. Só após seleção e nova conferência do resultado o painel recebe o contato completo. O CRM fornece nome, telefone e e-mail. Os formulários de pessoa física de locatário, locador e comprador também podem fornecer profissão e nacionalidade. Cadastros antigos sem indicação de tipo exigem conferência manual.
+
+A seleção marca a opção de preencher a ficha. Revise a identidade, o contato e a finalidade antes de emitir o convite. Se a opção estiver desmarcada, só os dados básicos da venda são guardados. Os complementos vão em dados.inicio somente após criação nova, se dados estiver vazio. Falha nessa etapa não duplica a venda. Convites anteriores sem essa marcação não recebem dados adicionais. Não há sincronização de volta nem cópia de documentos.
+
+O atalho da Clicksign é manual. A equipe confere e pode copiar o contato, abre o site sem parâmetros, anexa o PDF aprovado e confirma os signatários e o envio lá. O app não gera envelopes nem verifica assinatura. Automação depende de credencial dedicada, documento final aprovado, prevenção de duplicidade e retorno de status.

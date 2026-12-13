@@ -1,3 +1,4 @@
+import { lerInicio } from '../lib/server/cadastros.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
@@ -34,7 +35,8 @@ async function handler(req: any, res: any) {
     return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.', diagnostico });
   }
 
-  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashConvite(token, codigo) });
+  const hash = hashConvite(token, codigo);
+  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hash });
   if (error) {
     if (tabelasPendentes(error)) return res.status(503).json({ success: false, error: 'Convite indisponível no momento.' });
     const diagnostico = logErro('convite abrir', error);
@@ -46,6 +48,7 @@ async function handler(req: any, res: any) {
   return res.status(200).json({
     success: true,
     convite: {
+      ...(!c.ja_enviado && { inicio: await lerInicio(hash) }),
       clienteNome: String(c.cliente_nome || '').trim().split(/\s+/)[0],
       empreendimento: c.empreendimento,
       unidade: c.unidade,

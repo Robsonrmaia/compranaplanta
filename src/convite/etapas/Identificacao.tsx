@@ -32,7 +32,7 @@ export function Identificacao({ ficha, alterar, avancar }: {
       <TituloEtapa
         sobre="Etapa 1 · Identificação"
         titulo="Vamos começar por você"
-        texto="Só o nome e o CPF agora. O restante a gente lê dos seus documentos na próxima etapa."
+        texto="Confira os dados já preenchidos, corrija o que mudou e complete as informações que faltam."
       />
       <div className="grid gap-5 sm:grid-cols-[1.6fr_1fr]">
         <Campo rotulo="Nome completo" valor={t.nome} autoComplete="name" autoFocus

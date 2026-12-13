@@ -1,3 +1,4 @@
+import { complementos } from '../lib/server/cadastros.js';
 import { origemEsperada, requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota, somenteCampos } from '../lib/server/http.js';
@@ -26,7 +27,7 @@ async function listar(req: any, res: any) {
 
   const { data: vendas, error } = await supabase
     .from('compra_vendas')
-    .select('id, unidade_id, unidade_rotulo, cliente_nome, cliente_whatsapp, status, criado_em, enviada_em, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)')
+    .select('id, unidade_id, unidade_rotulo, cliente_nome, cliente_whatsapp, status, criado_em, enviada_em, inicio:dados->inicio->>email, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)')
     .eq('lancamento_id', lancamentoId)
     .order('criado_em', { ascending: false })
     .limit(200);
@@ -44,7 +45,7 @@ async function listar(req: any, res: any) {
     })),
     vendas: (vendas || []).map((v: any) => ({
       id: v.id, unidadeId: v.unidade_id, unidade: v.unidade_rotulo, clienteNome: v.cliente_nome, clienteWhatsapp: v.cliente_whatsapp,
-      status: v.status, criadoEm: v.criado_em, enviadaEm: v.enviada_em, convite: situacaoConvite(v.compra_convites),
+      email: complementos({ email: v.inicio }).email, status: v.status, criadoEm: v.criado_em, enviadaEm: v.enviada_em, convite: situacaoConvite(v.compra_convites),
     })),
   });
 }
@@ -63,7 +64,7 @@ function responderErroRpc(res: any, error: any, contexto: Contexto, naoEncontrad
 }
 
 const linhaDe = (data: any) => (Array.isArray(data) ? data[0] : data);
-const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias'] as const;
+const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias', 'email', 'profissao', 'nacionalidade', 'preencherFicha'] as const;
 const CAMPOS_LINK = ['action', 'vendaId', 'validadeDias'] as const;
 const CAMPOS_CANCELAR = ['action', 'vendaId'] as const;
 const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as const;
@@ -107,9 +108,23 @@ async function criar(req: any, res: any) {
       link: null, linkAtivo: Boolean(linha.expira_em), expiraEm: linha.expira_em || null,
     });
   }
+  // A criação é atômica. Os campos opcionais não podem apagar uma ficha já iniciada.
+  const inicio = complementos(b);
+  let aviso: string | undefined;
+  if (b.preencherFicha === true) {
+    try {
+      const gravacao = await getServerSupabase().from('compra_vendas')
+        .update({ dados: { inicio: { ...inicio, versao: 1 } } }).eq('id', linha.venda_id).eq('chave_idempotencia', b.chaveIdempotencia)
+        .eq('status', 'aguardando_cliente').eq('dados', '{}').is('eliminacao_iniciada_em', null)
+        .is('dados_removidos_em', null).select('id').maybeSingle();
+      if (gravacao.error || !gravacao.data) throw new Error();
+    } catch {
+      aviso = 'Venda criada. Não foi possível confirmar o preenchimento inicial. Peça ao comprador que confira a ficha.';
+    }
+  }
   // O link só existe nesta resposta: o banco guarda apenas o HMAC do par.
   return res.status(201).json({
-    success: true, vendaId: linha.venda_id, reaproveitada: false, clienteWhatsapp: whatsapp,
+    success: true, vendaId: linha.venda_id, reaproveitada: false, clienteWhatsapp: whatsapp, aviso,
     link: linkConvite(origem, token), codigo, linkAtivo: true, expiraEm: linha.expira_em || null,
   });
 }
