@@ -1,3 +1,4 @@
+import { ACEITOS } from '../../../lib/documentos/triagem';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Check, FileText, RefreshCw, ScanLine, Sparkles, Upload } from 'lucide-react';
@@ -11,9 +12,6 @@ export type EstadoDocumento = {
   preenchidos: ChaveCampo[];
   mensagem?: string;
 };
-
-export const ACEITOS = 'image/jpeg,image/png,image/webp,image/heic,application/pdf';
-export const MAX_ARQUIVO = 8 * 1024 * 1024;
 
 function Previa({ arquivo }: { arquivo?: File }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -114,7 +112,8 @@ function CartaoDocumento({ def, doc, aoEnviar }: {
   );
 }
 
-export function Documentos({ definicoes, documentos, nomeConjuge, aoEnviar, voltar, avancar }: {
+export function Documentos({ demonstracao, definicoes, documentos, nomeConjuge, aoEnviar, voltar, avancar }: {
+  demonstracao: boolean;
   definicoes: DefinicaoDocumento[];
   documentos: Partial<Record<TipoDocumento, EstadoDocumento>>;
   nomeConjuge: string;
@@ -131,7 +130,7 @@ export function Documentos({ definicoes, documentos, nomeConjuge, aoEnviar, volt
 
   return (
     <div>
-      <TituloEtapa sobre="Etapa 2 · Documentos" titulo="Anexe, e a gente preenche para você" />
+      <TituloEtapa sobre="Etapa 2 · Documentos" titulo={demonstracao ? 'Simule a leitura de documentos' : 'Documentos da compra'} />
 
       <motion.div
         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}
@@ -139,8 +138,9 @@ export function Documentos({ definicoes, documentos, nomeConjuge, aoEnviar, volt
       >
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-areia/20 text-areia"><Sparkles size={17} /></span>
         <p className="text-sm leading-relaxed text-creme/90">
-          Ao anexar cada documento, os campos da sua ficha são <strong className="font-semibold text-areia">preenchidos automaticamente</strong>.
-          Depois é só conferir e completar o que faltar. Fotos do celular servem, desde que dê para ler.
+          {demonstracao
+            ? 'Use somente exemplos fictícios. A leitura é simulada no aparelho. Até 6 arquivos por item, de até 8 MB cada. JPG, PNG, WebP, HEIC ou PDF.'
+            : 'O envio ainda não está disponível. Confira a lista abaixo e guarde seus documentos até a equipe avisar.'}
         </p>
       </motion.div>
 
@@ -150,7 +150,11 @@ export function Documentos({ definicoes, documentos, nomeConjuge, aoEnviar, volt
             <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-oceano">{g.titulo}</div>
             <div className="grid gap-3 lg:grid-cols-2">
               {definicoes.filter((d) => d.dono === g.dono).map((d) => (
-                <CartaoDocumento key={d.tipo} def={d} doc={documentos[d.tipo] || vazio} aoEnviar={(a) => aoEnviar(d.tipo, a)} />
+                demonstracao ? <CartaoDocumento key={d.tipo} def={d} doc={documentos[d.tipo] || vazio} aoEnviar={(a) => aoEnviar(d.tipo, a)} /> :
+                <div key={d.tipo} className="rounded-2xl border border-nevoa/30 bg-white p-4">
+                  <h3 className="font-semibold text-atlantico">{d.titulo}{!d.obrigatorio && ' (opcional)'}</h3>
+                  <p className="text-sm text-slate-600">{d.dica}</p>
+                </div>
               ))}
             </div>
           </div>
@@ -160,9 +164,9 @@ export function Documentos({ definicoes, documentos, nomeConjuge, aoEnviar, volt
       <div className="mt-10 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Botao variante="discreto" aoClicar={voltar}><ArrowLeft size={16} /> Voltar</Botao>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-          <button type="button" onClick={avancar} className="px-3 text-xs text-nevoa underline-offset-4 hover:text-oceano hover:underline">
+          {demonstracao && <button type="button" onClick={avancar} className="px-3 text-xs text-nevoa underline-offset-4 hover:text-oceano hover:underline">
             Prefiro digitar os dados
-          </button>
+          </button>}
           <Botao aoClicar={avancar} desativado={lendo}>Conferir minha ficha <ArrowRight size={16} /></Botao>
         </div>
       </div>

@@ -5,7 +5,8 @@ import { FundoVitrine, type Slide } from './FundoVitrine';
 import { Capa } from './Capa';
 import { Pasta, type Aba } from './Pasta';
 import { Identificacao } from './etapas/Identificacao';
-import { Documentos, MAX_ARQUIVO, type EstadoDocumento } from './etapas/Documentos';
+import { conferirAnexos } from '../../lib/documentos/triagem';
+import { Documentos, type EstadoDocumento } from './etapas/Documentos';
 import { Complementos } from './etapas/Complementos';
 import { Revisao } from './etapas/Revisao';
 import { Enviado } from './etapas/Enviado';
@@ -61,15 +62,18 @@ export function Convite({ convite, leitor, enviar, demonstracao, aviso }: {
     setLidos((l) => { if (!l.has(chave)) return l; const n = new Set(l); n.delete(chave); return n; });
   };
 
+  const versoes = useRef<Partial<Record<TipoDocumento, number>>>({});
   const receberDocumento = async (tipo: TipoDocumento, arquivos: File[]) => {
-    const grandes = arquivos.filter((a) => a.size > MAX_ARQUIVO);
-    if (grandes.length) {
-      setDocumentos((d) => ({ ...d, [tipo]: { estado: 'erro', arquivos: [], preenchidos: [], mensagem: 'Cada arquivo pode ter até 8 MB.' } }));
-      return;
-    }
-    setDocumentos((d) => ({ ...d, [tipo]: { estado: 'lendo', arquivos, preenchidos: [] } }));
+    if (!demonstracao) return;
+    const versao = (versoes.current[tipo] ?? 0) + 1;
+    versoes.current[tipo] = versao;
+    setDocumentos((d) => ({ ...d, [tipo]: { estado: 'lendo', arquivos: [], preenchidos: [] } }));
     try {
+      const erro = await conferirAnexos(arquivos);
+      if (versoes.current[tipo] !== versao) return;
+      if (erro) throw new Error(erro);
       const lido = await leitor(tipo, arquivos);
+      if (versoes.current[tipo] !== versao) return;
       // Nunca sobrescreve o que o cliente já digitou.
       let nova = fichaAtual.current;
       const preenchidos: ChaveCampo[] = [];
@@ -83,6 +87,7 @@ export function Convite({ convite, leitor, enviar, demonstracao, aviso }: {
       setLidos((l) => new Set([...l, ...preenchidos]));
       setDocumentos((d) => ({ ...d, [tipo]: { estado: 'lido', arquivos, preenchidos } }));
     } catch (e: any) {
+      if (versoes.current[tipo] !== versao) return;
       setDocumentos((d) => ({ ...d, [tipo]: { estado: 'erro', arquivos: [], preenchidos: [], mensagem: e?.message } }));
     }
   };
@@ -141,7 +146,7 @@ export function Convite({ convite, leitor, enviar, demonstracao, aviso }: {
                   ) : etapa === 'identificacao' ? (
                     <Identificacao ficha={ficha} alterar={setFicha} avancar={() => ir('documentos')} />
                   ) : etapa === 'documentos' ? (
-                    <Documentos definicoes={definicoes} documentos={documentos} nomeConjuge={ficha.conjuge.nome}
+                    <Documentos demonstracao={!!demonstracao} definicoes={definicoes} documentos={documentos} nomeConjuge={ficha.conjuge.nome}
                       aoEnviar={receberDocumento} voltar={() => ir('identificacao')} avancar={() => ir('ficha')} />
                   ) : etapa === 'ficha' ? (
                     <Complementos ficha={ficha} lidos={lidos} alterarCampo={alterarCampo} voltar={() => ir('documentos')} avancar={() => ir('envio')} />
