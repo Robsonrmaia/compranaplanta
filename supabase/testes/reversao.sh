@@ -4,7 +4,8 @@ R=$RAIZ/supabase/reversao
 M=$RAIZ/supabase/migrations/20261212190000_compra_vendas_convites.sql
 P() { psql -U "${PGUSER:-postgres}" -v ON_ERROR_STOP=1 -qAtX -d "$@" 2>&1; }
 existe() { P $1 -c "select count(*) from pg_class where relname like 'compra\_%' and relkind='r'"; }
-ok() { if [ "$2" = "$3" ]; then echo "OK $1"; else echo "FALHA $1: esperado [$3], veio [$4$2]"; fi; }
+falhas=0
+ok() { if [ "$2" = "$3" ]; then echo "OK $1"; else falhas=1; echo "FALHA $1: esperado [$3], veio [$4$2]"; fi; }
 B() { # $1 banco, $2 confirmação, $3 contagem, $4 código da conferência prévia
   sed -e "s/^-- set local compra.confirmo_reversao_apos_uso = .*/set local compra.confirmo_reversao_apos_uso = '$2';/" \
       -e "s/^-- set local compra.vendas_esperadas = 'N';/set local compra.vendas_esperadas = '$3';/" \
@@ -12,13 +13,13 @@ B() { # $1 banco, $2 confirmação, $3 contagem, $4 código da conferência pré
   P $1 -f "${TMPDIR:-/tmp}/cnp_b_tmp.sql"; }
 B0() { P $1 -f $R/20261212190000_B0_conferencia_previa.sql; }
 codigo() { B0 $1 | sed -n 's/.*CODIGO DE CONFERENCIA: //p'; }
-estado() { P $1 -c "select md5(concat((select string_agg(t::text, ',' order by t::text) from compra_vendas t), (select string_agg(t::text, ',' order by t::text) from compra_documentos t), (select string_agg(t::text, ',' order by t::text) from compra_eliminacoes t), (select string_agg(t::text, ',' order by t::text) from compra_bloqueios_legais t), (select string_agg(t::text, ',' order by t::text) from compra_retencao t), (select count(*) from storage.objects)))"; }
+estado() { P $1 -c "select md5(concat((select string_agg(t::text, ',' order by t::text) from compra_vendas t), (select string_agg(t::text, ',' order by t::text) from compra_convites t), (select string_agg(t::text, ',' order by t::text) from compra_documentos t), (select string_agg(t::text, ',' order by t::text) from compra_eliminacoes t), (select string_agg(t::text, ',' order by t::text) from compra_bloqueios_legais t), (select string_agg(t::text, ',' order by t::text) from compra_retencao t), (select count(*) from storage.objects)))"; }
 
 "$T/novo_db.sh" rv1 >/dev/null 2>&1
 P rv1 -f $R/20261212190000_A_antes_de_dados_reais.sql >/dev/null
 ok "R1 A em banco sem dados remove tudo" "$(existe rv1)/$(P rv1 -c "select count(*) from pg_proc where proname like 'compra\_%'")" "0/0"
 P rv1 -f $M >/dev/null; ok "R1 migracao reaplica depois de A" "$(existe rv1)" 6
-ok "R11 B0 em banco sem dados: LIBERADO com codigo" "$(B0 rv1 | grep -c 'LIBERADO')/$(codigo rv1 | grep -cE '^[0-9a-f]{16}$')" "1/1"
+ok "R11 B0 em banco sem dados: LIBERADO com codigo" "$(B0 rv1 | grep -c 'LIBERADO')/$(codigo rv1 | grep -cE '^[0-9a-f]{64}$')" "1/1"
 
 # lock_timeout: outra sessão segurando a tabela
 P rv1 -c "begin; lock table compra_vendas in access share mode; select pg_sleep(8); commit;" >/dev/null &
@@ -53,6 +54,22 @@ C=$(codigo rv3)
 P rv3 -c "set role service_role" -c "select 1 from compra_criar_venda_com_convite('00000000-0000-0000-0000-00000000b0b0', '11111111-1111-1111-1111-111111111111', null, 'Cliente Teste', null, teste.h('b0'), 7)" >/dev/null
 N=$(P rv3 -c "select count(*) from compra_vendas")
 ok "R17 B com codigo de antes de uma mudanca recusa" "$(B rv3 'APAGAR DADOS DO COMPRA NA PLANTA' $N $C | grep -c 'desatualizado')/$(existe rv3)" "1/6"
+# Uma mudança por vez, sem mudar o número de vendas. Não executar DROP em caso de regressão.
+mudanca() {
+  local antes depois
+  antes=$(codigo rv3)
+  P rv3 -c "$2" >/dev/null || exit 1
+  depois=$(codigo rv3)
+  ok "$1" "$([[ $antes =~ ^[0-9a-f]{64}$ && $depois =~ ^[0-9a-f]{64}$ && $antes != "$depois" ]] && echo mudou)" mudou
+}
+ID=$(P rv3 -c "select id from compra_vendas where chave_idempotencia='00000000-0000-0000-0000-00000000b0b0'")
+mudanca R18 "update compra_vendas set cliente_nome='Outro Cliente' where id='$ID'"
+mudanca R19 "update compra_convites set acessos=acessos+1 where venda_id='$ID'"
+mudanca R20 "update compra_retencao set fundamento='Teste de alteração'"
+mudanca R21 "update compra_bloqueios_legais set referencia='Outra referência' where venda_id='$V'"
+mudanca R22 "update compra_eliminacoes set solicitante='Outro solicitante' where venda_id='$W'"
+P rv3 -c "insert into compra_documentos(venda_id,pessoa,tipo,caminho,mime,tamanho) values ('$ID','comprador','rg','$ID/r.pdf','application/pdf',100)" >/dev/null || exit 1
+mudanca R23 "update compra_documentos set tamanho=101 where venda_id='$ID'"
 # conferência com arquivos no bucket; apagar os arquivos depois não invalida o código
 P rv3 -c "insert into storage.objects (bucket_id, name) values ('compra-documentos', '$V/b.pdf')" >/dev/null
 C=$(codigo rv3); P rv3 -c "delete from storage.objects where bucket_id='compra-documentos'" >/dev/null
@@ -64,3 +81,5 @@ P postgres -c "drop database if exists rv2" -c "create database rv2" >/dev/null
 P rv2 -c "create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]); create table storage.objects(id uuid, bucket_id text, name text);" >/dev/null
 P rv2 -f $M >/dev/null
 ok "R10 migracao sem tabelas do CRM nao deixa nada pela metade" "$(existe rv2)" 0
+
+exit "$falhas"
