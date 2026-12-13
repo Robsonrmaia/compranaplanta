@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
-import { MessageCircle, RotateCw } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { Convite, type Leitor } from './Convite';
 import ConviteIndisponivel from './ConviteIndisponivel';
 import { FundoVitrine } from './FundoVitrine';
@@ -27,31 +27,49 @@ function Aviso({ titulo, texto, children }: { titulo: string; texto: string; chi
 }
 
 export default function ConviteReal() {
-  const [resultado, setResultado] = useState<ResultadoAbertura | 'carregando'>('carregando');
-  const [tentativa, setTentativa] = useState(0);
-  const pedido = useRef<number | null>(null);
-
+  const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
-    // Uma abertura por tentativa (o StrictMode do React roda o efeito duas vezes em desenvolvimento).
-    if (pedido.current === tentativa) return;
-    pedido.current = tentativa;
-    const token = tokenDoLink(window.location.hash);
-    if (!token) { setResultado({ tipo: 'indisponivel' }); return; }
-    setResultado('carregando');
-    abrirConvite(token).then(setResultado);
-  }, [tentativa]);
+    const atualizar = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', atualizar);
+    return () => window.removeEventListener('hashchange', atualizar);
+  }, []);
+  const token = tokenDoLink(hash);
+  return token ? <Verificar key={token} token={token} /> : <ConviteIndisponivel />;
+}
 
-  if (resultado === 'carregando') {
-    return <div className="grid min-h-[100svh] place-items-center bg-atlantico text-sm text-nevoa">Abrindo seu convite…</div>;
-  }
-  if (resultado.tipo === 'indisponivel') return <ConviteIndisponivel />;
-  if (resultado.tipo === 'erro') {
+function Verificar({ token }: { token: string }) {
+  const [resultado, setResultado] = useState<ResultadoAbertura | null>(null);
+  const [codigo, setCodigo] = useState('');
+  const [aguardando, setAguardando] = useState(false);
+
+  if (resultado?.tipo !== 'aberto') {
     return (
-      <Aviso titulo="Não foi possível abrir agora" texto="Pode ser a conexão ou muitas tentativas seguidas. Aguarde um instante e tente de novo.">
-        <button type="button" onClick={() => setTentativa((t) => t + 1)}
-          className="mt-7 inline-flex items-center gap-2 rounded-full bg-areia px-5 py-2.5 text-sm font-semibold text-atlantico">
-          <RotateCw size={15} /> Tentar de novo
-        </button>
+      <Aviso titulo="Abra sua ficha" texto="Digite o código de 8 dígitos informado separadamente pela equipe da Sonho & Mar.">
+        <form className="mt-6 space-y-4" onSubmit={async (evento) => {
+          evento.preventDefault();
+          if (aguardando || codigo.length !== 8) return;
+          setAguardando(true);
+          setResultado(null);
+          const resposta = await abrirConvite(token, codigo);
+          setCodigo('');
+          setResultado(resposta);
+          setAguardando(false);
+        }}>
+          <input type="text" inputMode="numeric" maxLength={8} autoComplete="off" required
+            aria-label="Código de acesso" placeholder="00000000" disabled={aguardando}
+            className="w-full max-w-64 rounded-xl bg-creme px-3 py-3 text-center font-mono text-2xl tracking-widest text-atlantico"
+            value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/[^0-9]/g, ''))} />
+          {resultado && <p role="alert" className="text-sm text-areia">
+            {resultado.tipo === 'indisponivel'
+              ? 'Não foi possível validar o convite. Confira o código ou peça um novo link à equipe.'
+              : 'Não foi possível abrir agora. Aguarde alguns minutos e tente novamente.'}
+          </p>}
+          <button disabled={aguardando || codigo.length !== 8}
+            className="mx-auto block rounded-full bg-areia px-6 py-3 text-sm font-semibold text-atlantico disabled:opacity-50">
+            {aguardando ? 'Conferindo…' : 'Abrir minha ficha'}
+          </button>
+          <p className="text-xs text-nevoa">Está sem o código? Fale com o corretor que enviou o convite.</p>
+        </form>
       </Aviso>
     );
   }

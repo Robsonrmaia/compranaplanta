@@ -1,9 +1,9 @@
 /**
- * Convite do cliente: link sem senha, com validade e cancelável.
- * O token (32 bytes aleatórios) aparece uma única vez, no link. O banco guarda só o SHA-256 dele.
+ * Convite do cliente: link e código separado, com validade e cancelável.
+ * O token (32 bytes aleatórios) aparece uma única vez, no link. O banco guarda só o HMAC do par.
  * O token vai depois do "#" no link, então não chega ao servidor nos logs de acesso nem no Referer.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 
 export const VALIDADE_PADRAO_DIAS = 7;
 export const VALIDADES_DIAS = [3, 7, 15, 30] as const;
@@ -12,6 +12,16 @@ export const gerarToken = () => randomBytes(32).toString('base64url');
 export const tokenComFormatoValido = (token: unknown): token is string =>
   typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
 export const hashToken = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
+
+export const gerarCodigo = () => randomInt(100_000_000).toString().padStart(8, '0');
+export const codigoValido = (codigo: unknown): codigo is string =>
+  typeof codigo === 'string' && /^[0-9]{8}$/.test(codigo);
+
+export function hashConvite(token: string, codigo: string) {
+  const segredo = process.env.COMPRA_CONVITE_SECRET?.trim();
+  if (!segredo || segredo.length < 32) throw new Error('Verificação de convite indisponível.');
+  return createHmac('sha256', segredo).update('convite:v2|' + token + '|' + codigo).digest('hex');
+}
 
 export const validadeDias = (valor: unknown) => {
   const n = Number(valor);

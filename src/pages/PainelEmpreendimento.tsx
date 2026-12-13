@@ -11,7 +11,7 @@ type Venda = {
   status: string; criadoEm: string; enviadaEm: string | null; convite: Convite;
 };
 type Resposta = { tabelasPendentes: boolean; unidades: Unidade[]; vendas: Venda[] };
-type LinkNovo = { vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null };
+type LinkNovo = { codigo: string; vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null };
 type VendaRecuperada = { vendaId: string; clienteNome: string; clienteWhatsapp: string | null; linkAtivo: boolean };
 type Consulta = { encontrada: boolean; vendaId?: string; clienteNome?: string; clienteWhatsapp?: string | null; convite?: Convite };
 
@@ -32,18 +32,18 @@ const SITUACAO: Record<Convite['situacao'], { texto: string; classe: string }> =
   sem_link: { texto: 'Sem link', classe: 'bg-slate-100 text-slate-600' },
 };
 
-function mensagemWhatsApp(l: LinkNovo, empreendimento: string) {
+function mensagemWhatsApp(l: LinkNovo) {
   const primeiro = l.clienteNome.split(' ')[0];
   const ate = l.expiraEm ? `, válido até ${dataBr(l.expiraEm)}` : '';
-  return `Olá, ${primeiro}! Aqui é da Sonho & Mar Imóveis. Para seguir com a sua compra no ${empreendimento}, preencha a sua ficha neste link seguro${ate}: ${l.link}`;
+  return `Olá, ${primeiro}! Aqui é da Sonho & Mar Imóveis. Você receberá um código separadamente. Abra sua ficha neste link${ate}: ${l.link}`;
 }
 
-function LinkGerado({ dados, empreendimento, aoFechar }: { dados: LinkNovo; empreendimento: string; aoFechar: () => void }) {
+function LinkGerado({ dados, aoFechar }: { dados: LinkNovo; aoFechar: () => void }) {
   const [copiado, setCopiado] = useState(false);
   const copiar = async () => {
     try { await navigator.clipboard.writeText(dados.link); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { /* o campo continua selecionável */ }
   };
-  const texto = encodeURIComponent(mensagemWhatsApp(dados, empreendimento));
+  const texto = encodeURIComponent(mensagemWhatsApp(dados));
   const whatsapp = `https://wa.me/${dados.whatsapp || ''}?text=${texto}`;
   // Confere o destinatário antes de abrir o WhatsApp: o link dá acesso à ficha do cliente.
   const confirmarDestino = (e: React.MouseEvent) => {
@@ -56,6 +56,11 @@ function LinkGerado({ dados, empreendimento, aoFechar }: { dados: LinkNovo; empr
         <p className="flex items-center gap-2 text-sm font-semibold text-atlantico"><Link2 size={16} /> Link de {dados.clienteNome}</p>
         <button onClick={aoFechar} aria-label="Fechar" className="rounded p-1 text-slate-500 hover:bg-white"><X size={16} /></button>
       </div>
+      <div className="rounded-xl bg-white px-4 py-3 text-sm text-atlantico">
+        <p>Código de acesso</p>
+        <strong className="font-mono text-2xl tracking-widest">{dados.codigo}</strong>
+        <p className="mt-1 text-xs">Confirme a identidade e informe o código por outro canal, como uma ligação para o número já conferido. Nunca envie junto com o link.</p>
+      </div>
       <input readOnly value={dados.link} onFocus={(e) => e.currentTarget.select()} className="w-full rounded-lg border border-nevoa/40 bg-white px-3 py-2 font-mono text-xs text-slate-700" />
       <div className="flex flex-wrap gap-2">
         <button onClick={copiar} className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-sm text-white hover:bg-oceano">
@@ -67,7 +72,7 @@ function LinkGerado({ dados, empreendimento, aoFechar }: { dados: LinkNovo; empr
       </div>
       <p className="text-xs text-slate-600">
         {dados.expiraEm ? `Válido até ${dataBr(dados.expiraEm, true)}. ` : ''}
-        Este link aparece só agora. Se perder, gere um novo: o anterior deixa de funcionar.
+        O link e o código aparecem só agora. Gerar outro convite invalida os dois.
       </p>
     </div>
   );
@@ -123,15 +128,15 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
       if (chave && await consultarPendente(chave)) return;
       if (!chave) { chave = crypto.randomUUID(); envioPendente.gravar(empreendimento.id, chave); }
       try {
-        const r = await api<{ vendaId: string; reaproveitada: boolean; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
+        const r = await api<{ vendaId: string; reaproveitada: boolean; codigo: string | null; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
           method: 'POST',
           body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, validadeDias: form.validadeDias },
         });
         envioPendente.limpar(empreendimento.id);
-        if (r.reaproveitada || !r.link) {
+        if (r.reaproveitada || !r.link || !r.codigo) {
           setRecuperada({ vendaId: r.vendaId, clienteNome: form.clienteNome.trim(), clienteWhatsapp: r.clienteWhatsapp, linkAtivo: r.linkAtivo });
         } else {
-          setLinkNovo({ vendaId: r.vendaId, link: r.link, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
+          setLinkNovo({ vendaId: r.vendaId, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
         }
         setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', validadeDias: 7 });
         await carregar();
@@ -154,8 +159,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
     if (v.convite.situacao === 'aberto' && !window.confirm(`Gerar um novo link para ${v.clienteNome}? O link atual deixa de funcionar.`)) return;
     setErro('');
     try {
-      const r = await api<{ link: string; expiraEm: string | null }>('/api/vendas', { method: 'POST', body: { action: 'novo_link', vendaId: v.id, validadeDias: 7 } });
-      setLinkNovo({ vendaId: v.id, link: r.link, expiraEm: r.expiraEm, clienteNome: v.clienteNome, whatsapp: v.clienteWhatsapp });
+      const r = await api<{ codigo: string; link: string; expiraEm: string | null }>('/api/vendas', { method: 'POST', body: { action: 'novo_link', vendaId: v.id, validadeDias: 7 } });
+      setLinkNovo({ vendaId: v.id, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: v.clienteNome, whatsapp: v.clienteWhatsapp });
       if (recuperada?.vendaId === v.id) setRecuperada(null);
       await carregar();
     } catch (er) { falha(er); }
@@ -208,7 +213,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
               </div>
             </div>
           )}
-          {linkNovo && <LinkGerado dados={linkNovo} empreendimento={empreendimento.nome} aoFechar={() => setLinkNovo(null)} />}
+          {linkNovo && <LinkGerado key={linkNovo.link} dados={linkNovo} aoFechar={() => setLinkNovo(null)} />}
 
           <section className="space-y-4">
             <h3 className="font-display text-xl text-atlantico">Nova venda</h3>

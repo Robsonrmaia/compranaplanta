@@ -12,7 +12,7 @@ App para a documentação de compra de imóvel na planta:
 |----|----------|--------|
 | 1 | Login e empreendimentos da Central de Lançamentos | PR #1 em produção |
 | 2 | Venda, convite com expiração, banco e bucket privado | PR #3 em produção |
-| 3 | Pasta do comprador e abertura pelo link real | PR #4 inclui o #2, em revisão. Envio bloqueado |
+| 3 | Pasta do comprador e abertura pelo link real | Integra #2, #4 e #5 com código separado. Envio bloqueado |
 | 4 | Verificação do comprador, documentos privados, leitura e envio | Pendente |
 | 5 | Painel de conferência, exportação e preenchimento assistido | Pendente |
 | 6 | Ficha HTML por construtora para impressão | Pendente |
@@ -27,7 +27,7 @@ App para a documentação de compra de imóvel na planta:
 
 ## Convite do cliente
 
-- Link pessoal, sem senha, com validade. O cliente abre a "pasta do comprador": capa em 3D, fundo azul com os empreendimentos publicados passando quase transparentes (fade e zoom lento) e parallax.
+- Link pessoal com código de oito dígitos e validade. O cliente abre a "pasta do comprador": capa em 3D, fundo azul com os empreendimentos publicados passando quase transparentes (fade e zoom lento) e parallax.
 - Ordem: 1) nome e CPF (e do cônjuge, se casado ou em união estável); 2) anexar documentos, que preenchem a ficha sozinhos; 3) conferir e completar; 4) aceite LGPD e envio.
 - A leitura nunca sobrescreve o que o cliente digitou. Campos lidos aparecem marcados em dourado.
 - `/convite/demonstracao` existe só fora da produção e não envia nada: a leitura é simulada.
@@ -52,11 +52,13 @@ App para a documentação de compra de imóvel na planta:
 
 - No painel, tocar num empreendimento abre as unidades, a **Nova venda** e as vendas já abertas.
 - Nova venda: unidade (ou a definir), nome e WhatsApp do cliente e validade do link (3, 7, 15 ou 30 dias).
-- O convite é um link sem senha (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda só o SHA-256 dele.
+- O convite exige um código e um link (`/convite#<token>`). O token tem 32 bytes aleatórios, aparece uma única vez e fica depois do `#`, então não vai para logs de acesso nem para o Referer. O banco guarda o HMAC-SHA-256 do par, no campo existente. A emissão e a renovação mostram o código no painel uma única vez. A mensagem preparada para o WhatsApp contém apenas o link e a saudação. Após confirmar a identidade, comunique o código por outro canal já verificado, por exemplo por telefone. Sem essa confirmação, suspenda a entrega.
+- O código é reutilizável enquanto o convite estiver ativo. A equipe controla a entrega. O sistema ainda não comprova automaticamente a posse do telefone. A renovação ou o cancelamento invalida o par nas próximas aberturas. A tela já aberta precisa de nova validação no servidor a cada operação futura com documentos.
+- Publicação: configurar `COMPRA_CONVITE_SECRET` com 32 bytes aleatórios por ambiente, sem reutilizar a chave de sessão. A troca da chave invalida os convites do ambiente. Antes da transição, identificar convites antigos, revogá-los e reemitir os necessários. Verificar se versões antigas ainda estão acessíveis. Um convite anterior, sem código, não abre nesta versão. Não publicar o PR #4 isoladamente.
 - Venda e primeiro convite nascem juntos numa só transação (`compra_criar_venda_com_convite`), com chave de idempotência gerada pelo painel. Repetir o mesmo envio devolve a venda existente **sem mexer em convite**: o link entregue continua valendo e um link cancelado continua cancelado. O link original não volta (só o hash fica no banco); para recuperar, o administrador gera um novo link de forma explícita.
 - Envio com resultado incerto (rede caiu, erro do servidor, página recarregada, painel fechado): o painel guarda só a chave do envio, no `sessionStorage` da aba, por até 24 h, sem nome, telefone, link ou token. Antes de enviar de novo (e ao reabrir o painel), pergunta ao servidor (`consultar_envio`) se aquela chave já criou a venda; se criou, mostra a venda e oferece gerar novo link, sem duplicar.
 - Um convite aberto por venda. Criar, renovar (`compra_criar_convite`), cancelar (`compra_cancelar_convites`) e abrir (`compra_abrir_convite`) travam a venda primeiro e o convite depois. A abertura confere validade com `clock_timestamp()` **depois** das travas: convite que expira durante a espera não abre. Venda encerrada ou em eliminação não recebe link novo e seus links deixam de abrir (também barrado por gatilho no banco).
-- A abertura pelo cliente (`POST /api/convite`) confere método, Origin, tamanho, JSON e formato do token antes de qualquer consulta; só então consome o limite por IP (30 em 15 min). Responde igual para link inexistente, expirado, cancelado ou de venda encerrada.
+- A abertura pelo cliente (`POST /api/convite`) confere método, Origin, tamanho, JSON e formato do token e do código antes de qualquer consulta. Consome os limites por IP (30 em 15 min) e por convite (5 em 15 min), incluindo aberturas bem-sucedidas. Responde igual para link inexistente, expirado, cancelado ou de venda encerrada.
 - Todas as rotas aceitam só `application/json`, medem o corpo efetivo e recusam campos inesperados. Os logs registram só contexto de uma lista fechada, código de erro validado e um identificador de diagnóstico (devolvido na resposta de erro); nunca a mensagem original da exceção.
 - Permissões mínimas: RLS ligado e nenhuma política nas 6 tabelas; nada para `anon`/`authenticated`; para a `service_role`, gravação por coluna (em `compra_convites`, atualização só de `revogado_em`, `ultimo_acesso_em` e `acessos`). Os privilégios gerais da `service_role` no CRM não mudam.
 

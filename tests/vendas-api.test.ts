@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SEGREDO, fakeReq, fakeRes } from './helpers.js';
 import { criarFake } from './fake-supabase.js';
 import { COOKIE, createAdminSession, csrfDoCookie } from '../lib/server/session.js';
-import { hashToken } from '../lib/server/convites.js';
+import { hashConvite } from '../lib/server/convites.js';
 
 const L1 = '11111111-1111-1111-1111-111111111111';
 const L2 = '22222222-2222-2222-2222-222222222222';
@@ -38,7 +38,7 @@ const mod = await import('../lib/server/supabase.js');
 (mod as any).__definirParaTestes(fake);
 const { default: handler } = await import('../api/vendas.js');
 
-beforeEach(() => { process.env.COMPRA_SESSION_SECRET = SEGREDO; vendasErro = null; rpcErro = null; reaproveitada = false; fake.chamadas.length = 0; });
+beforeEach(() => { process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO; vendasErro = null; rpcErro = null; reaproveitada = false; fake.chamadas.length = 0; });
 
 const sessao = () => { const t = createAdminSession(); return { t, cookie: `${COOKIE}=${encodeURIComponent(t)}` }; };
 const get = (url: string) => { const { cookie } = sessao(); return { ...fakeReq({ method: 'GET', headers: { cookie } }), url }; };
@@ -91,7 +91,7 @@ test('criar venda: uma única RPC atômica, WhatsApp normalizado e só o hash do
   assert.equal(a.p_dias, 15);
   const token = new URL(res.body.link).hash.slice(1);
   assert.match(res.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
-  assert.equal(a.p_token_hash, hashToken(token));
+  assert.equal(a.p_token_hash, hashConvite(token, res.body.codigo));
   assert.ok(!JSON.stringify(fake.chamadas).includes(token));
   assert.equal(res.body.reaproveitada, false);
 });
@@ -104,6 +104,7 @@ test('repetição do mesmo envio: 200, mesma venda e nenhum link novo', async ()
   assert.equal(res.body.vendaId, V1);
   assert.equal(res.body.reaproveitada, true);
   assert.equal(res.body.link, null);
+  assert.equal(res.body.codigo, undefined);
   assert.equal(res.body.linkAtivo, true);
   assert.equal(fake.chamadas.length, 1);
 });
@@ -159,6 +160,8 @@ test('novo link e cancelar link usam as RPCs com trava', async () => {
   assert.equal(res.statusCode, 200);
   assert.equal(fake.chamadas[0].rpc, 'compra_criar_convite');
   assert.equal(fake.chamadas[0].args[0].p_dias, 7);
+  assert.match(res.body.codigo, /^[0-9]{8}$/);
+  assert.equal(fake.chamadas[0].args[0].p_token_hash, hashConvite(new URL(res.body.link).hash.slice(1), res.body.codigo));
   res = fakeRes();
   await handler(post({ action: 'cancelar_link', vendaId: V1 }), res);
   assert.equal(res.statusCode, 200);

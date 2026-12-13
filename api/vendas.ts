@@ -2,7 +2,7 @@ import { origemEsperada, requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota, somenteCampos } from '../lib/server/http.js';
 import { logErro, type Contexto } from '../lib/server/log.js';
-import { gerarToken, hashToken, linkConvite, situacaoConvite, validadeDias } from '../lib/server/convites.js';
+import { gerarToken, gerarCodigo, hashConvite, linkConvite, situacaoConvite, validadeDias } from '../lib/server/convites.js';
 import { ehUuid, nomeCliente, rotuloUnidade, tabelasPendentes, whatsappBr } from '../lib/server/vendas.js';
 
 const PENDENTE = { success: false, code: 'tabelas_pendentes', error: 'As tabelas de vendas ainda não foram criadas no banco.' };
@@ -72,7 +72,7 @@ const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as cons
  * Venda + primeiro convite numa única transação (RPC). A chave de idempotência vem do painel.
  * Repetir o mesmo envio (resposta perdida, clique duplo, nova tentativa) devolve a venda existente
  * SEM link: o banco não cria nem revoga convite, então o link já entregue continua valendo e um
- * link cancelado continua cancelado. Como só o hash do token fica no banco, o link original não
+ * link cancelado continua cancelado. Como só o HMAC do par fica no banco, o link original não
  * pode ser mostrado de novo; para recuperá-lo, o administrador gera um novo de forma explícita.
  */
 async function criar(req: any, res: any) {
@@ -90,9 +90,10 @@ async function criar(req: any, res: any) {
   if (!origem) return res.status(400).json({ success: false, error: 'Origem do app desconhecida.' });
 
   const token = gerarToken();
+  const codigo = gerarCodigo();
   const { data, error } = await getServerSupabase().rpc('compra_criar_venda_com_convite', {
     p_chave: b.chaveIdempotencia, p_lancamento_id: b.lancamentoId, p_unidade_id: unidadeId,
-    p_cliente_nome: nome, p_cliente_whatsapp: whatsapp, p_token_hash: hashToken(token), p_dias: validadeDias(b.validadeDias),
+    p_cliente_nome: nome, p_cliente_whatsapp: whatsapp, p_token_hash: hashConvite(token, codigo), p_dias: validadeDias(b.validadeDias),
   });
   if (error) return responderErroRpc(res, error, 'vendas criar', 'Empreendimento não encontrado.');
   const linha = linhaDe(data);
@@ -106,10 +107,10 @@ async function criar(req: any, res: any) {
       link: null, linkAtivo: Boolean(linha.expira_em), expiraEm: linha.expira_em || null,
     });
   }
-  // O link só existe nesta resposta: o banco guarda apenas o hash do token.
+  // O link só existe nesta resposta: o banco guarda apenas o HMAC do par.
   return res.status(201).json({
     success: true, vendaId: linha.venda_id, reaproveitada: false, clienteWhatsapp: whatsapp,
-    link: linkConvite(origem, token), linkAtivo: true, expiraEm: linha.expira_em || null,
+    link: linkConvite(origem, token), codigo, linkAtivo: true, expiraEm: linha.expira_em || null,
   });
 }
 
@@ -143,9 +144,10 @@ async function gerarNovoLink(req: any, res: any) {
   const origem = origemEsperada(req);
   if (!origem) return res.status(400).json({ success: false, error: 'Origem do app desconhecida.' });
   const token = gerarToken();
-  const { data, error } = await getServerSupabase().rpc('compra_criar_convite', { p_venda_id: b.vendaId, p_token_hash: hashToken(token), p_dias: validadeDias(b.validadeDias) });
+  const codigo = gerarCodigo();
+  const { data, error } = await getServerSupabase().rpc('compra_criar_convite', { p_venda_id: b.vendaId, p_token_hash: hashConvite(token, codigo), p_dias: validadeDias(b.validadeDias) });
   if (error) return responderErroRpc(res, error, 'vendas novo link', 'Venda não encontrada.');
-  return res.status(200).json({ success: true, vendaId: b.vendaId, link: linkConvite(origem, token), expiraEm: linhaDe(data)?.expira_em || null });
+  return res.status(200).json({ success: true, vendaId: b.vendaId, link: linkConvite(origem, token), codigo, expiraEm: linhaDe(data)?.expira_em || null });
 }
 
 /** Cancelar link: mesma trava da venda que a criação e a renovação usam. */

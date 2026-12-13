@@ -33,22 +33,23 @@ export type ResultadoAbertura =
   | { tipo: 'erro' };
 
 const respostaValida = (c: any): c is RespostaConvite =>
-  !!c && typeof c.clienteNome === 'string' && typeof c.empreendimento === 'string' && typeof c.expiraEm === 'string';
+  !!c && typeof c.clienteNome === 'string' && typeof c.empreendimento === 'string' && typeof c.expiraEm === 'string'
+    && (c.unidade === null || typeof c.unidade === 'string') && typeof c.jaEnviado === 'boolean';
 
 /**
  * Abre o convite no servidor. 404 = inexistente, expirado, cancelado ou venda encerrada (o servidor
  * não diz qual). Limite de tentativas, falha do servidor ou da rede = erro temporário.
  */
-export async function abrirConvite(token: string, buscar: typeof fetch = fetch): Promise<ResultadoAbertura> {
+export async function abrirConvite(token: string, codigo: string, buscar: typeof fetch = fetch): Promise<ResultadoAbertura> {
   try {
     const r = await buscar('/api/convite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, codigo }),
     });
     if (r.status === 404) return { tipo: 'indisponivel' };
-    if (!r.ok) return { tipo: 'erro' };
+    if (r.status !== 200) return { tipo: 'erro' };
     const dados = await r.json().catch(() => null);
     if (dados?.success !== true || !respostaValida(dados.convite)) return { tipo: 'erro' };
     return { tipo: 'aberto', convite: dadosDoConvite(dados.convite), jaEnviado: dados.convite.jaEnviado === true };

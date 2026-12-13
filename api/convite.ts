@@ -2,7 +2,7 @@ import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
 import { chaveIp, obterLimiteStore, REGRAS_CONVITE } from '../lib/server/limite.js';
-import { hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
+import { codigoValido, hashConvite, hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
 import { tabelasPendentes } from '../lib/server/vendas.js';
 
 const INDISPONIVEL = { success: false, code: 'convite_indisponivel', error: 'Este convite não está mais disponível. Peça um novo link à Sonho & Mar.' };
@@ -14,15 +14,19 @@ const INDISPONIVEL = { success: false, code: 'convite_indisponivel', error: 'Est
  * Resposta igual para token inexistente, mal formado, expirado, cancelado ou de venda encerrada.
  */
 async function handler(req: any, res: any) {
-  const token = req.body?.token;
-  if (!tokenComFormatoValido(token)) return res.status(404).json(INDISPONIVEL);
+  const { token, codigo } = req.body;
+  if (!tokenComFormatoValido(token) || !codigoValido(codigo)) return res.status(404).json(INDISPONIVEL);
 
   try {
     const store = obterLimiteStore();
     const r = REGRAS_CONVITE.porIp;
     const consumo = await store.consumir(chaveIp('convite', req), r.limite, r.janelaSeg, r.bloqueioSeg, r.bloqueioMaxSeg);
-    if (!consumo.permitido) {
-      res.setHeader('Retry-After', String(Math.max(1, consumo.retryAfter)));
+    // O teto por convite permanece mesmo se o endereço de origem mudar.
+    const limite = consumo.permitido
+      ? await store.consumir('cnp:codigo:' + hashToken(token), 5, 900, 900, 14400)
+      : consumo;
+    if (!limite.permitido) {
+      res.setHeader('Retry-After', String(Math.max(1, limite.retryAfter)));
       return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
     }
   } catch (e) {
@@ -30,7 +34,7 @@ async function handler(req: any, res: any) {
     return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.', diagnostico });
   }
 
-  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashToken(token) });
+  const { data, error } = await getServerSupabase().rpc('compra_abrir_convite', { p_token_hash: hashConvite(token, codigo) });
   if (error) {
     if (tabelasPendentes(error)) return res.status(503).json({ success: false, error: 'Convite indisponível no momento.' });
     const diagnostico = logErro('convite abrir', error);
@@ -42,7 +46,7 @@ async function handler(req: any, res: any) {
   return res.status(200).json({
     success: true,
     convite: {
-      clienteNome: c.cliente_nome,
+      clienteNome: String(c.cliente_nome || '').trim().split(/\s+/)[0],
       empreendimento: c.empreendimento,
       unidade: c.unidade,
       expiraEm: c.expira_em,
@@ -51,4 +55,4 @@ async function handler(req: any, res: any) {
   });
 }
 
-export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 256, campos: ['token'] });
+export default rota(handler, { metodos: ['POST'], exigirOrigin: true, limiteBytes: 256, campos: ['token', 'codigo'] });
