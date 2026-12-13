@@ -1,0 +1,48 @@
+.impressao, .impressao * { box-sizing:border-box; margin:0; font-family:Arial,sans-serif }
+.impressao { min-height:100vh; display:flex; align-items:flex-start; justify-content:center; gap:32px; background:#e9efef; padding:36px 3%; color:#093950; font-size:14px; line-height:1.4 }
+.impressao aside { width:300px; flex:none; padding:26px; color:white; background:#073951; border-radius:16px }
+.impressao .marca { font:italic 30px Georgia,serif; color:#f2d599 }
+.impressao .legenda { font-weight:bold; font-size:10px; letter-spacing:2px }
+.impressao h1 { font-size:21px; margin:26px 0 8px; font-weight:600 }
+.impressao aside p { color:#d5e7ed; font-size:13px }
+.impressao label { display:block; margin-top:16px; font-size:13px }
+.impressao select,.impressao button { border-radius:7px; display:block; width:100%; background:white; color:#073951; margin-top:6px; padding:11px 9px; font-size:15px; border:1px solid transparent; cursor:pointer }
+.impressao button { background:#ebce91; font-weight:bold; margin-top:10px }
+.impressao button+button { background:none; border-color:#88b4c1; color:white }
+.impressao button:disabled { opacity:.5; cursor:default }
+.impressao [role=status] { margin:22px 0 12px; color:#ffe6b4 }
+.impressao article { width:min(100%,210mm); padding:42px; background:white; box-shadow:0 8px 32px #263d4d15; min-width:0 }
+.impressao header { border-bottom:3px solid #156d73; padding-bottom:18px; display:flex; justify-content:space-between; align-items:center; gap:12px }
+.impressao h2 { font:36px Georgia,serif; margin-top:6px }
+.impressao header span { font-size:10px; font-weight:bold; color:#79541c; border:1px solid #cbab73; text-align:center; padding:7px; letter-spacing:1px }
+.impressao h3 { margin:21px 0 9px; font-weight:bold; font-size:15px }
+.impressao b { color:#167471; padding-right:8px; font-size:12px }
+.impressao dl { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); border-left:1px solid #bed0d6; border-top:1px solid #bed0d6 }
+.impressao dl div { border-right:1px solid #bed0d6; border-bottom:1px solid #bed0d6; padding:8px 10px; overflow-wrap:anywhere; break-inside:avoid }
+.impressao dt { color:#426275; font-size:11px }
+.impressao dd { font-size:14px; margin-top:2px; color:#132a37 }
+.impressao .falta,.impressao strong { background:#fff0d7; color:#803613 }
+.impressao footer { display:flex; gap:10%; margin:62px 0 22px; font-size:12px; text-align:center }
+.impressao footer div { border-top:1px solid #6f8791; padding-top:6px; width:45% }
+.impressao small { display:block; color:#536d79; font-size:11px }
+@media screen and (max-width:1050px) {
+  .impressao { flex-direction:column; align-items:center; padding:14px; gap:14px }
+  .impressao aside { width:min(100%,210mm) }
+}
+@media screen and (max-width:630px) {
+  .impressao article { padding:18px }
+  .impressao h2 { font-size:25px }
+  .impressao header { flex-wrap:wrap }
+  .impressao dl { display:block }
+  .impressao select { font-size:16px }
+}
+@page { size:A4; margin:14mm }
+@media print {
+  body, .impressao { background:white!important }
+  .impressao { display:block; padding:0; min-height:0 }
+  .impressao aside { display:none }
+  .impressao article { width:100%; padding:0; box-shadow:none }
+  .impressao footer,.impressao section { break-inside:avoid }
+  .impressao dl div { padding:5px 8px }
+  .impressao h3 { margin-top:14px }
+}

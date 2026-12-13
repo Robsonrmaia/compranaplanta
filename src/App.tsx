@@ -4,6 +4,7 @@ import AdminLogin from './pages/AdminLogin';
 import AdminHome from './pages/AdminHome';
 import NaoEncontrado from './pages/NaoEncontrado';
 // A tela do cliente fica num pedaço separado do código (motion só carrega para quem abre o convite).
+const DemoImpressao = __DEMO_CONVITE__ ? lazy(() => import('./impressao/DemoImpressao')) : null;
 const ConviteDemo = lazy(() => import('./convite/ConviteDemo'));
 const ConviteIndisponivel = lazy(() => import('./convite/ConviteIndisponivel'));
 const ConviteReal = lazy(() => import('./convite/ConviteReal'));
@@ -36,6 +37,7 @@ export default function App() {
     return null;
   }
   if (caminho === '/admin') return <Admin />;
+  if (caminho === '/modelo/demonstracao' && DemoImpressao) return <Suspense fallback={fundoCarregando}><DemoImpressao /></Suspense>;
   if (caminho === '/convite/demonstracao' && __DEMO_CONVITE__) return <Suspense fallback={fundoCarregando}><ConviteDemo /></Suspense>;
   // Link real do convite: /convite#<token>. A tela lê o token do "#" e abre pelo POST /api/convite.
   if (caminho === '/convite') return <Suspense fallback={fundoCarregando}><ConviteReal /></Suspense>;
