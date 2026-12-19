@@ -18,7 +18,7 @@ beforeEach(() => {
   process.env.OPENROUTER_API_KEY = 'chave-de-teste'; process.env.COMPRA_LIMITE_IP_SECRET = SEGREDO;
   delete process.env.COMPRA_IA_MODELO;
   definirLimiteStoreParaTestes({
-    async consumir(chave) { chaves.push(chave); return { permitido: permitir, tentativas: 1, retryAfter: permitir ? 0 : 120 }; },
+    async consumir(chave: string) { chaves.push(chave); return { permitido: permitir, tentativas: 1, retryAfter: permitir ? 0 : 120 }; },
     async zerar() {},
   } as any);
   globalThis.fetch = (async (url: string, init: any) => { chamadas.push({ url, init }); return respostaIa; }) as any;
