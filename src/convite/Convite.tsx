@@ -1,3 +1,4 @@
+import { ehAreias, abrirAreias } from '../impressao/areias';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Lock } from 'lucide-react';
@@ -121,7 +122,10 @@ export function Convite({ convite, demonstracao, aviso }: {
                   ) : etapa === 'ficha' ? (
                     <Complementos ficha={ficha} lidos={lidos} alterarCampo={alterarCampo} voltar={() => ir('documentos')} avancar={() => ir('envio')} />
                   ) : (
-                    <Revisao ficha={ficha} definicoes={definicoes} voltar={() => ir('ficha')} />
+                    <>
+                      {ehAreias(convite.empreendimento) && <button type="button" className="mb-4 rounded-xl bg-atlantico px-4 py-3 text-white" onClick={() => abrirAreias(ficha, convite)}>Completar proposta Areias do Sul e salvar PDF</button>}
+                      <Revisao ficha={ficha} definicoes={definicoes} voltar={() => ir('ficha')} />
+                    </>
                   )}
                 </motion.div>
               </AnimatePresence>

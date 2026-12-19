@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Areias do Sul • Proposta de compra e ficha cadastral</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#18334a;font:16px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:25px auto;padding:4%;background:white;border-top:5px solid #b1976b}
+header{color:#83663e;font:21px Georgia,serif;letter-spacing:2px}h1{font:normal clamp(26px,4vw,38px)/1.15 Georgia;margin:12px 0}
+p{font-size:14px}h2{font-size:17px;background:#18334a;color:white;padding:10px 14px;border-radius:5px;margin:26px 0 14px}
+.grid,.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+label,legend,b{font-size:13px;font-weight:600;display:block}input,textarea,select,button{font:16px system-ui;color:inherit;border:1px solid #b6c6cd;background:#fcfdfe;border-radius:6px;width:100%;min-width:0;padding:9px;margin-top:4px}
+input,select{height:44px}input:focus,textarea:focus,select:focus{outline:2px solid #1b7281}fieldset{border:0;margin:12px 0;padding:0;min-width:0}legend{padding:0}fieldset label{display:inline-flex;align-items:center;margin:5px 16px 5px 0;font-weight:400;font-size:15px}input[type=checkbox],input[type=radio]{width:19px;height:19px;margin:0 6px 0 0;accent-color:#18334a}
+.row{grid-template-columns:1.15fr .55fr 1fr 1fr 1.25fr;align-items:center;padding:8px;border-bottom:1px solid #dce5e9}
+.row:nth-child(even){background:#f3f6f7}.row span{display:none}output,em{overflow-wrap:anywhere;font-style:normal}em,.paper{display:none}
+aside{display:flex;justify-content:space-between;padding:14px;background:#e4eff0;font-weight:bold;margin-bottom:14px}
+button{background:#18334a;color:white;cursor:pointer;padding:14px}.sign{display:flex;gap:24px;margin:65px 0 20px}.sign div{flex:1;border-top:1px solid;padding-top:5px;font-size:13px;text-align:center}
+@media screen and (max-width:740px){main{margin:0}.grid{grid-template-columns:1fr}.row{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px 6px}.row b{grid-column:1/-1;font-size:16px}.row span{display:block}.row:first-child{display:none}output{display:block}.sign{display:none}}
+@page{size:A4;margin:12mm}
+@media print{body,main{background:white;margin:0;padding:0;border:0;font:10pt Arial}h1{font-size:17pt}header{font-size:13pt}h2{margin:11px 0 6px;padding:5px;color:#18334a;background:white;border:1px solid;font-size:11pt}
+.screen,button,input:not([type=radio]):not([type=checkbox]),textarea,select{display:none!important}em,.paper{display:block;min-height:14px;font-size:10pt;font-weight:400;white-space:pre-wrap;border-bottom:1px solid #b9c5cb}
+.grid,.row{gap:5px 12px}.row,aside{padding:5px}label,legend,b,.row,p,fieldset label{font-size:9pt}fieldset{margin:5px 0}fieldset label{margin:3px 8px 3px 0}input[type=checkbox],input[type=radio]{width:12px;height:12px;appearance:none;border:1px solid;padding:0;border-radius:0}input:checked:after{content:'×';display:block;font:12px/9px Arial;text-align:center}
+section{break-before:page}.row,.sign,label,fieldset,h2{break-inside:avoid}h2{break-after:avoid}#terms{line-height:1.35}}
+</style>
+<main><header>RESIDENCIAL · AREIAS DO SUL</header><h1>Proposta de compra | Ficha cadastral</h1>
+<p class="screen">Preencha os dados aplicáveis e confira a proposta com a equipe da Sonho &amp; Mar. As informações ficam apenas nesta aba. Salve o PDF antes de sair ou atualizar a página. Não há envio automático.</p>
+<noscript>Abra este arquivo em um navegador com JavaScript ativado.</noscript>
+<form autocomplete="off" onsubmit="return false">
+<div id="people"></div>
+<section><div class="paper">RESIDENCIAL AREIAS DO SUL • Proposta de compra</div>
+<h2>03　Outras informações</h2><div id="contact"></div>
+<h2>04　Condições de pagamento</h2>
+<p class="screen">Preencha apenas as linhas combinadas com a imobiliária. Para centavos, use vírgula. Os valores totais são calculados automaticamente.</p>
+<div id="payments"></div><aside>Total da proposta <output id="sum">—</output></aside>
+<label>Observações sobre a proposta<textarea name="obs" rows="3"></textarea></label>
+<div id="due"></div>
+<p id="terms">Declaro(amos), sob penas da lei, que os dados acima expressam a realidade das informações aqui fornecidas e podem ser comprovadas por documentação hábil. Autorizo(amos), expressamente, a consulta, a obtenção e o envio dos meus dados e informações, positivas ou negativas, perante o SERASA e/ou qualquer entidade que proceda ao registro de informações e/ou crédito. Estou(amos) ciente(s) de que a PROPOSTA anexa está sujeita a aprovação, podendo receber parecer que viabilize ou não a venda, pelo que me(nos) comprometo(emos) a encaminhar(mos), dentro do prazo máximo de 3 (três) dias úteis, contados da data da assinatura da proposta, através dos contatos abaixo, os documentos elencados, conforme minha(nossa) Natureza Ocupacional, informados na lista de documentos acima.</p>
+<div id="place" class="grid"></div>
+<div class="sign"><div>Assinatura do 1º proponente</div><div>Assinatura do 2º proponente / cônjuge</div></div>
+<p class="screen">Confira o texto acima antes de assinar. A lista de documentos mencionada deve ser solicitada à equipe. O PDF contém dados pessoais. Compartilhe somente pelo canal confirmado com a imobiliária.</p>
+<button type="button" id="print">Imprimir ou salvar em PDF</button></section></form></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), form=document.forms[0], field=name=>form.elements.namedItem(name);
+function fields(prefix,items){
+ return items.split('|').map(item=>{
+ const [key,label,type='text']=item.split(':');
+ return '<label>'+label+'<input name="'+prefix+key+'" type="'+type+'" '+(key==='cpf'?'inputmode="numeric" pattern="[0-9]{11}|[0-9]{3}[.][0-9]{3}[.][0-9]{3}[-][0-9]{2}" title="Informe os 11 dígitos do CPF"':'')+'></label>'
+ }).join('')
+}
+function options(name,title,list,type='checkbox'){
+ return '<fieldset><legend>'+title+'</legend>'+list.split('|').map(v=>'<label><input type="'+type+'" name="'+name+'" value="'+v+'">'+v+'</label>').join('')+'</fieldset>'
+}
+$('people').innerHTML='<h2>Dados do imóvel e da equipe</h2><div class="grid">'+fields('','empreendimento:Empreendimento|torre:Torre|unidade:Unidade|imob:Imobiliária|gerente:Gerente|corretor:Corretor')+'</div>';
+field('empreendimento').value='Residencial Areias do Sul';field('imob').value='Sonho & Mar Imóveis';
+for(const p of ['titular.','conjuge.']){
+ $('people').insertAdjacentHTML('beforeend','<h2>'+(p==='titular.'?'01　1º proponente':'02　2º proponente / cônjuge, se houver')+'</h2><div class="grid">'+fields(p,'nome:Nome completo|escolaridade:Escolaridade|estado:Estado civil|nacionalidade:Nacionalidade|naturalidade:Naturalidade|nascimento:Data de nascimento:date')+'</div>'+
+ options(p+'regime','Regime de comunhão','Comunhão parcial de bens|Comunhão universal de bens|Separação total de bens|União estável')+
+ '<div class="grid">'+fields(p,'rg:RG/RNE|orgaoEmissor:Órgão emissor|cpf:CPF|profissao:Profissão|renda:Renda mensal (R$)|empresa:Empresa|admissao:Tempo de admissão|banco:Banco|ag:Agência|conta:Conta|logradouro:Endereço residencial|numero:Número|complemento:Complemento|bairro:Bairro|cep:CEP|cidade:Cidade / Estado|telefone:Telefone residencial:tel|whatsapp:Celular:tel|email:E-mail particular:email')+'</div>')
+}
+for(const [key,label,list] of [['hora','Melhor horário de contato','Manhã|Tarde|Horário comercial'],['meio','Melhor meio de contato','Fone comercial|Fone residencial|Celular|E-mail'],['destino','Endereço de correspondência','Comercial|Residencial']]){
+ $('contact').insertAdjacentHTML('beforeend',options(key,label,list)+fields('extra',key+':Especificar'))
+}
+$('due').innerHTML=options('dia','Vencimento das parcelas','Dia 05|Dia 10|Dia 15|Dia 20|Dia 25','radio');
+$('place').innerHTML=fields('','local:Local|data:Data da proposta:date');
+const titles=['Parcela','Qtd.','Valor unitário (R$)','Valor total (R$)','1º vencimento'];
+$('payments').innerHTML='<div class="row">'+titles.map(t=>'<b>'+t+'</b>').join('')+'</div>';
+const lines=['Ato','30 dias','60 dias','90 dias','120 dias','Mensal 1','Mensal 2','Semestral','Anual','Única','Móvel','Financiamento'];
+lines.forEach((title,i)=>{
+ const cell=(j,html)=>'<label><span>'+titles[j]+'</span>'+html.replace('NAME','aria-label="'+title+' • '+titles[j]+'" name="r'+i+'c'+j+'"')+'</label>';
+ $('payments').insertAdjacentHTML('beforeend','<div class="row"><b>'+title+'</b>'+
+ cell(1,'<input NAME type="number" min="1" max="9999" value="'+(i<5||i>8?'1':'')+'">')+
+ cell(2,'<input NAME inputmode="decimal" maxlength="18">')+cell(3,'<output NAME>—</output>')+cell(4,'<input NAME type="date">')+'</div>')
+});
+const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function totals(){
+ let sum=0,used=false,error=false;
+ lines.forEach((_,i)=>{
+ const [q,v,out,date]=[1,2,3,4].map(j=>field('r'+i+'c'+j)),raw=v.value.trim();
+ const ok=/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw);
+ const [whole,frac='']=raw.replaceAll('.','').split(',');
+ const cents=Number(whole+frac.padEnd(2,'0'))*Number(q.value);
+ q.required=!!raw;v.required=!!date.value||Number(q.value)>1||!!q.value&&i>=5&&i<=8;
+ v.setCustomValidity(raw&&(!ok||!Number.isSafeInteger(sum+cents))?'Confira o valor. Exemplo 1.500,00':'');
+ const invalid=!q.validity.valid||!v.validity.valid;
+ error ||= invalid;out.value=invalid?'Revisar':raw?money(cents):'—';
+ if(raw&&!invalid){sum+=cents;used=true}
+ });
+ $('sum').value=error?'Revisar parcelas':used?money(sum):'—'
+}
+form.addEventListener('input',totals);
+for(const el of form.querySelectorAll('input:not([type=checkbox]):not([type=radio]),textarea'))el.after(document.createElement('em'));
+window.addEventListener('beforeprint',()=>{
+ totals();for(const em of form.querySelectorAll('em')){
+ const el=em.previousElementSibling;em.textContent=el.type==='date'?el.value.split('-').reverse().join('/'):el.value
+ }
+});
+$('print').onclick=()=>{totals();if(form.reportValidity())window.print()};
+if(window.opener && location.hash==='#convite' && location.protocol==='https:'){
+ const source=window.opener;
+ function receive(e){
+  if(e.source!==source||e.origin!==location.origin||e.data?.tipo!=='areias-ficha')return;
+  window.removeEventListener('message',receive);
+  for(const [key,val] of Object.entries(e.data.campos)){
+   const el=field(key);if(typeof val!=='string'||!val)continue;
+   if(el instanceof HTMLInputElement&&!el.value)el.value=val;
+   if(key==='titular.regime')for(const box of el)box.checked=box.value.toLowerCase()===val.toLowerCase()
+  }
+  window.opener=null
+ }
+ window.addEventListener('message',receive);source.postMessage('areias-pronta',location.origin)
+}
+</script></html>

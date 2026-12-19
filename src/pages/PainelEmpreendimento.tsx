@@ -1,3 +1,4 @@
+import { ehAreias } from '../impressao/areias';
 import { BuscaCadastro, Assinatura } from './CadastroCompra';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Link2, MessageCircle, RefreshCw, X, XCircle } from 'lucide-react';
@@ -188,6 +189,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
         <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-nevoa/30 bg-white/90 px-6 py-5 backdrop-blur">
           <div>
             <h2 className="font-display text-2xl text-atlantico">{empreendimento.nome}</h2>
+            {ehAreias(empreendimento.nome) && <a className="text-sm underline text-atlantico" href="/areias-do-sul.html" target="_blank" rel="noopener noreferrer">Abrir ficha de proposta em branco</a>}
             {empreendimento.construtora && <p className="text-sm text-slate-600">{empreendimento.construtora}</p>}
           </div>
           <button onClick={aoFechar} aria-label="Fechar" className="rounded-lg p-2 text-slate-500 hover:bg-creme"><X size={20} /></button>
