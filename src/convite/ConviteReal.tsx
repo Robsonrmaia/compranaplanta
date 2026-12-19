@@ -1,3 +1,4 @@
+import { ehAreias } from '../impressao/areias';
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { MessageCircle } from 'lucide-react';
@@ -47,7 +48,7 @@ function Verificar({ token }: { token: string }) {
           setAguardando(true);
           setResultado(null);
           const resposta = await abrirConvite(token, codigo);
-          setCodigo('');
+          if (resposta.tipo !== 'aberto' || !ehAreias(resposta.convite.empreendimento)) setCodigo('');
           setResultado(resposta);
           setAguardando(false);
         }}>
@@ -81,6 +82,7 @@ function Verificar({ token }: { token: string }) {
   }
   return (
     <Convite convite={resultado.convite}
-      aviso="Você pode preencher e revisar a ficha no aparelho. O envio está fechado. Ao sair ou recarregar, as alterações serão perdidas." />
+      acesso={ehAreias(resultado.convite.empreendimento) ? { token, codigo } : undefined}
+      aviso={ehAreias(resultado.convite.empreendimento) ? 'Na revisão, abra a proposta do Areias do Sul para completar e enviar a ficha. Os anexos ficam no aparelho.' : "Você pode preencher e revisar a ficha no aparelho. O envio está fechado. Ao sair ou recarregar, as alterações serão perdidas."} />
   );
 }

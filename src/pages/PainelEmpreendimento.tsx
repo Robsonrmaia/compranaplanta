@@ -290,6 +290,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold text-atlantico">{v.clienteNome}</p>
+                        {ehAreias(empreendimento.nome) && v.enviadaEm && <a href={'/areias-do-sul.html#painel-' + v.id} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold underline text-atlantico">Abrir e imprimir ficha recebida</a>}
                         <p className="text-sm text-slate-600">{v.unidade || 'Unidade a definir'} · aberta em {dataBr(v.criadoEm)}</p>
                       </div>
                       <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">

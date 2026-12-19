@@ -4,7 +4,7 @@ export function ehAreias(nome: string) {
   return /^(residencial\s+)?areias do sul$/i.test(nome.trim());
 }
 
-export function abrirAreias(ficha: Ficha, convite: DadosConvite) {
+export function abrirAreias(ficha: Ficha, convite: DadosConvite, acesso?: {token: string; codigo: string}) {
   const aba = window.open('/areias-do-sul.html#convite', '_blank');
   if (!aba) {
     window.alert('Permita abrir uma nova aba para continuar com a proposta.');
@@ -28,7 +28,7 @@ export function abrirAreias(ficha: Ficha, convite: DadosConvite) {
       incluir('conjuge', ficha.conjuge);
       campos['titular.regime'] = ficha.regimeBens;
     }
-    aba.postMessage({ tipo: 'areias-ficha', campos }, origem);
+    aba.postMessage({ tipo: 'areias-ficha', campos, acesso }, origem);
   }
   window.addEventListener('message', pronto);
   window.setTimeout(() => window.removeEventListener('message', pronto), 30000);

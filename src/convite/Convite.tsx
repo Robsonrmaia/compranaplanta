@@ -21,8 +21,8 @@ const ABAS: Aba[] = [
   { id: 'envio', rotulo: 'Revisão' },
 ];
 
-export function Convite({ convite, demonstracao, aviso }: {
-  convite: DadosConvite; demonstracao?: boolean; aviso?: string;
+export function Convite({ convite, demonstracao, aviso, acesso }: {
+  convite: DadosConvite; demonstracao?: boolean; aviso?: string; acesso?: {token: string; codigo: string};
 }) {
   const reduzir = useReducedMotion();
   const [slides, setSlides] = useState<Slide[]>([]);
@@ -123,7 +123,7 @@ export function Convite({ convite, demonstracao, aviso }: {
                     <Complementos ficha={ficha} lidos={lidos} alterarCampo={alterarCampo} voltar={() => ir('documentos')} avancar={() => ir('envio')} />
                   ) : (
                     <>
-                      {ehAreias(convite.empreendimento) && <button type="button" className="mb-4 rounded-xl bg-atlantico px-4 py-3 text-white" onClick={() => abrirAreias(ficha, convite)}>Completar proposta Areias do Sul e salvar PDF</button>}
+                      {ehAreias(convite.empreendimento) && <button type="button" className="mb-4 rounded-xl bg-atlantico px-4 py-3 text-white" onClick={() => abrirAreias(ficha, convite, acesso)}>Abrir proposta Areias do Sul · Enviar ou imprimir</button>}
                       <Revisao ficha={ficha} definicoes={definicoes} voltar={() => ir('ficha')} />
                     </>
                   )}
