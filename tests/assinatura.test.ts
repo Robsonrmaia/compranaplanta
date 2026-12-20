@@ -115,7 +115,8 @@ test('retornos do n8n: chave, ordem e documento', async () => {
   assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' }, 'errada-' + 'y'.repeat(40))).statusCode, 401);
   assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'enviada' })).statusCode, 409, 'fora de ordem');
   assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' })).body.seguir, true);
-  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' })).statusCode, 200, 'repetir é inofensivo');
+  const repetida = await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' });
+  assert.deepEqual([repetida.statusCode, repetida.body.seguir], [409, false], 'a segunda confirmação de início nunca autoriza outro documento');
   assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'documento', documento: DOC })).statusCode, 200);
   assert.equal(linha.dados.assinatura.documento, DOC);
   assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'enviada' })).statusCode, 200);
@@ -157,4 +158,26 @@ test('Íris: prévia livre, aprovação só com a confirmação da Gisele ou do 
   assert.equal(ok.statusCode, 202);
   assert.equal(linha.dados.assinatura.aprovadaPor, 'gisele');
   assert.equal(envios[0].corpo.retorno, 'https://compranaplanta.vercel.app/api/assinatura');
+});
+
+test('falha sem a chave do documento depois de começar: só libera com a conferência no ClickSign', async () => {
+  await lib.aprovarAssinatura(V1, 'painel', req());
+  const t = linha.dados.assinatura.tentativa;
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' });
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'falhou', erro: 'CLICKSIGN' });
+  assert.equal(linha.dados.assinatura.falhouEm, 'iniciada');
+  assert.equal(lib.situacaoAssinatura(linha.dados.assinatura)?.conferir, true);
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 409);
+  assert.equal(envios.length, 1);
+  assert.equal((await lib.liberarAssinatura(V1)).status, 200);
+  assert.equal(lib.situacaoAssinatura(linha.dados.assinatura)?.liberada, true);
+  assert.equal((await lib.aprovarAssinatura(V1, 'painel', req())).status, 202);
+  assert.equal(envios.length, 2);
+  assert.equal(linha.dados.assinatura.liberadaEm, undefined, 'a nova tentativa começa limpa');
+  // enviada não se libera
+  const t2 = linha.dados.assinatura.tentativa;
+  await voltar({ vendaId: V1, tentativa: t2, etapa: 'iniciada' });
+  await voltar({ vendaId: V1, tentativa: t2, etapa: 'enviada' });
+  assert.equal((await lib.liberarAssinatura(V1)).status, 409);
 });

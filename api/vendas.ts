@@ -5,7 +5,7 @@ import { rota, somenteCampos } from '../lib/server/http.js';
 import { logErro, type Contexto } from '../lib/server/log.js';
 import { gerarToken, gerarCodigo, hashConvite, linkConvite, situacaoConvite, validadeDias } from '../lib/server/convites.js';
 import { ehUuid, nomeCliente, rotuloUnidade, tabelasPendentes, whatsappBr } from '../lib/server/vendas.js';
-import { aprovarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
+import { aprovarAssinatura, liberarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 
 const PENDENTE = { success: false, code: 'tabelas_pendentes', error: 'As tabelas de vendas ainda não foram criadas no banco.' };
 
@@ -210,7 +210,7 @@ async function assinatura(req: any, res: any, acao: string) {
       if (!p.encontrada) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
       return res.status(200).json({ success: true, ...p });
     }
-    const r = await aprovarAssinatura(b.vendaId, 'painel', req);
+    const r = acao === 'liberar_assinatura' ? await liberarAssinatura(b.vendaId) : await aprovarAssinatura(b.vendaId, 'painel', req);
     return res.status(r.status).json(r.corpo);
   } catch (e) {
     const diagnostico = logErro('assinatura aprovar', e);
@@ -226,7 +226,7 @@ async function handler(req: any, res: any) {
   if (acao === 'novo_link') return gerarNovoLink(req, res);
   if (acao === 'cancelar_link') return cancelarLink(req, res);
   if (acao === 'consultar_envio') return consultarEnvio(req, res);
-  if (acao === 'previa_assinatura' || acao === 'aprovar_assinatura') return assinatura(req, res, acao);
+  if (acao === 'previa_assinatura' || acao === 'aprovar_assinatura' || acao === 'liberar_assinatura') return assinatura(req, res, acao);
   return res.status(400).json({ success: false, error: 'Ação inválida.' });
 }
 

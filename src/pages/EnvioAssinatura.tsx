@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 export type SituacaoAssinatura = {
   estado: 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
   aprovadaPor: string; aprovadaEm: string; atualizadaEm: string; comDocumento: boolean; erro: string | null; parada: boolean;
+  liberada: boolean; conferir: boolean;
 } | null;
 
 type Previa = {
@@ -19,12 +20,9 @@ export function textoSituacao(a: SituacaoAssinatura): string {
   if (!a) return '';
   if (a.estado === 'assinada') return 'Proposta assinada no ClickSign.';
   if (a.estado === 'enviada') return 'Enviada para assinatura em ' + quando(a.atualizadaEm) + '. Os proponentes receberam o pedido no WhatsApp.';
-  if (a.estado === 'falhou') return a.comDocumento
-    ? 'O envio parou depois de criar o documento no ClickSign. Confira lá antes de qualquer novo envio.'
-    : 'O envio para assinatura falhou e nada chegou ao cliente. Você pode aprovar de novo.';
-  if (a.parada) return a.estado === 'enviando'
-    ? 'O serviço de assinatura não confirmou o envio. Você pode aprovar de novo.'
-    : 'O envio começou e parou sem retorno. Confira no ClickSign antes de qualquer novo envio.';
+  if (a.liberada) return 'Novo envio liberado. Você pode aprovar de novo.';
+  if (a.conferir) return 'O envio começou no ClickSign e parou sem confirmar o resultado. Confira lá se o documento foi criado. Se foi, cancele-o no ClickSign antes de liberar um novo envio.';
+  if (a.parada && a.estado === 'enviando') return 'O serviço de assinatura não confirmou o envio. Você pode aprovar de novo.';
   return 'Enviando para assinatura (aprovada em ' + quando(a.aprovadaEm) + ')…';
 }
 
@@ -55,10 +53,23 @@ export function EnvioAssinatura({ vendaId, assinatura, aoMudar, aoFalhar }: {
     finally { setOcupado(false); }
   };
 
-  const liberado = !assinatura || assinatura.estado === 'falhou' && !assinatura.comDocumento || assinatura.parada && assinatura.estado === 'enviando';
+  const liberado = !assinatura || assinatura.liberada || (assinatura.parada && assinatura.estado === 'enviando');
+  const liberar = async () => {
+    if (!window.confirm('Confirme que você conferiu no ClickSign: não há documento desta proposta em andamento (ou você já o cancelou lá). Liberar um novo envio?')) return;
+    setOcupado(true); setAviso('');
+    try { await api('/api/vendas', { method: 'POST', body: { action: 'liberar_assinatura', vendaId } }); aoMudar(); }
+    catch (e: any) { setAviso(e?.message || 'Não foi possível liberar.'); }
+    finally { setOcupado(false); }
+  };
   return (
     <div className="mt-3 space-y-2 text-sm">
       {assinatura && <p className="rounded-lg bg-creme px-3 py-2 text-xs text-slate-700" role="status">{textoSituacao(assinatura)}</p>}
+      {assinatura?.conferir && !liberado && (
+        <button type="button" disabled={ocupado} onClick={liberar}
+          className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-800 disabled:opacity-60">
+          Conferi no ClickSign: liberar novo envio
+        </button>
+      )}
       {liberado && !previa && (
         <button type="button" disabled={ocupado} onClick={abrir}
           className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
