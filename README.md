@@ -115,3 +115,9 @@ O atalho da Clicksign é manual. A equipe confere e pode copiar o contato, abre 
 ## Recebimento em preparação
 
 O [serviço de recebimento e sua proposta de banco](supabase/propostas/README.md) ficam isolados do convite público. A concorrência entre envio e eliminação foi testada em PostgreSQL local com o catálogo de arquivos simulado. Ainda falta a homologação com o armazenamento privado real.
+
+## Envio da proposta do Areias do Sul
+
+- **Dados principais:** o botão de enviar só aceita com unidade, dados do 1º proponente (nome, estado civil, nacionalidade, nascimento, RG, órgão emissor, CPF, profissão, renda, endereço com número, bairro, CEP e cidade, celular e e-mail) e ao menos uma condição de pagamento. Casado(a) ou em união estável também exige o regime e o 2º proponente (nome, nascimento, RG, órgão emissor, CPF e profissão). A página avisa o que falta e o assistente abre com a lista; o servidor confere de novo (`lib/server/areias-obrigatorios.ts`, mesma lista do HTML).
+- **Aviso à equipe:** com `COMPRA_AVISO_URL` (https) e `COMPRA_AVISO_TOKEN` na Vercel, cada ficha recebida dispara um POST com o cabeçalho `X-Compra-Aviso`. Vai só o resumo: primeiro nome, unidade, total, se tem 2º proponente e o link do painel. Falha no aviso não desfaz o recebimento. Modelo de workflow do n8n para Telegram e WhatsApp da Gisele: `docs/n8n/aviso-ficha-recebida.json` (escolher as credenciais e preencher os campos COLOQUE_…).
+- **Íris:** `POST /api/iris` com `Authorization: Bearer COMPRA_IRIS_TOKEN` (32 caracteres ou mais). Ações: `empreendimentos`, `vendas` (unidades, situação do convite, pendências e total), `ficha`, `buscar_cadastro` (contato mascarado e o que o cadastro traz) e `criar_convite` (exige `confirmadoPor`: `gisele` ou `robson`). Nenhuma resposta traz CPF, RG, renda, endereço ou dados bancários; a ficha completa abre pelo link do painel, com login.

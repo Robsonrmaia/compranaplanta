@@ -1,0 +1,31 @@
+{
+  "name": "Compra na Planta — Ficha recebida → Gisele (Telegram + WhatsApp) v1",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "compra-ficha-recebida-v1", "authentication": "headerAuth", "responseMode": "onReceived", "options": {} },
+      "name": "Ficha recebida (privado)", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0]
+    },
+    {
+      "parameters": { "jsCode": "const b=$input.first().json.body||{};\nif(b.tipo!=='ficha_recebida'||typeof b.texto!=='string')throw new Error('Aviso inválido.');\n// O app já manda só o resumo (primeiro nome, unidade, total e link do painel). Nada de CPF aqui.\nreturn [{json:{texto:b.texto.slice(0,800)}}];" },
+      "name": "Validar aviso", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [220, 0]
+    },
+    {
+      "parameters": { "chatId": "COLOQUE_O_CHAT_ID_DA_GISELE", "text": "={{ $json.texto }}", "additionalFields": { "disable_web_page_preview": true } },
+      "name": "Telegram da Gisele", "type": "n8n-nodes-base.telegram", "typeVersion": 1.2, "position": [440, -100]
+    },
+    {
+      "parameters": {
+        "method": "POST", "url": "=COLOQUE_A_URL_DA_EVOLUTION/message/sendText/COLOQUE_A_INSTANCIA",
+        "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
+        "sendBody": true, "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: 'COLOQUE_O_WHATSAPP_DA_GISELE', text: $json.texto }) }}", "options": { "timeout": 20000 }
+      },
+      "name": "WhatsApp da Gisele", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [440, 100]
+    }
+  ],
+  "connections": {
+    "Ficha recebida (privado)": { "main": [[{ "node": "Validar aviso", "type": "main", "index": 0 }]] },
+    "Validar aviso": { "main": [[{ "node": "Telegram da Gisele", "type": "main", "index": 0 }, { "node": "WhatsApp da Gisele", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
