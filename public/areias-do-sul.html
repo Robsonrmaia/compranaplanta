@@ -205,7 +205,9 @@ header .marca-sm{width:auto;height:58px;max-width:34%;object-fit:contain}
 <button type="button" id="send">Enviar ficha para análise</button></div>
 <p class="screen" id="receipt" role="status" aria-live="polite"></p>
 <p id="layoutError" role="alert"></p><button type="button" id="print">Visualizar e imprimir a ficha original</button>
-<button type="button" id="download">Baixar ficha preenchida em PDF</button></section></form><div id="ajuda" class="screen" hidden>
+<button type="button" id="download">Baixar ficha preenchida em PDF</button></section></form>
+</main>
+<div id="ajuda" class="screen" hidden>
 <button type="button" id="ajudaAbrir" aria-expanded="false" aria-controls="ajudaPainel"><span aria-hidden="true">✦</span> Assistente da proposta</button>
 <section id="ajudaPainel" role="dialog" aria-labelledby="ajudaTitulo" hidden>
 <header><b id="ajudaTitulo">Assistente Sonho &amp; Mar</b><button type="button" id="ajudaFechar" aria-label="Fechar o assistente">×</button></header>
@@ -230,8 +232,7 @@ header .marca-sm{width:auto;height:58px;max-width:34%;object-fit:contain}
 <button type="button" id="ajudaEnviar">Perguntar</button>
 <p class="ajudaAviso">Sua pergunta e o nome do campo vão para um serviço de inteligência artificial só para gerar a resposta. Nada fica salvo. Não escreva CPF, RG, renda ou dados bancários na pergunta.</p>
 </div>
-</section></div>
-</main><dialog id="proof" aria-label="Ficha para impressão"><div id="tools"><button id="closeProof">Voltar</button><button id="confirmPrint">Imprimir em A4</button></div><div id="originalPage"><svg id="filled" viewBox="0 0 990 1400" xmlns="http://www.w3.org/2000/svg"></svg></div></dialog>
+</section></div><dialog id="proof" aria-label="Ficha para impressão"><div id="tools"><button id="closeProof">Voltar</button><button id="confirmPrint">Imprimir em A4</button></div><div id="originalPage"><svg id="filled" viewBox="0 0 990 1400" xmlns="http://www.w3.org/2000/svg"></svg></div></dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), form=document.forms[0], field=name=>form.elements.namedItem(name);
