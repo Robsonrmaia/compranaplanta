@@ -12,6 +12,7 @@ export const CONTEXTOS = [
   'empreendimentos lancamentos', 'empreendimentos unidades',
   'vendas unidades', 'vendas listar', 'vendas criar', 'vendas criar sem retorno', 'vendas consultar envio',
   'vendas novo link', 'vendas cancelar link',
+  'ajuda limitador', 'ajuda ia',
   'rota',
 ] as const;
 export type Contexto = (typeof CONTEXTOS)[number];

@@ -8,6 +8,8 @@ type Opcoes = {
   limiteBytes?: number;
   /** Campos aceitos no corpo JSON. Qualquer outro campo é recusado. */
   campos?: readonly string[];
+  /** Tamanho máximo de cada texto do corpo (padrão 1000). */
+  textoMax?: number;
 };
 
 const TIPO_JSON = /^application\/json\s*(;\s*charset\s*=\s*"?utf-8"?\s*)?$/i;
@@ -49,7 +51,7 @@ const objetoSimples = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 
 /** Corpo JSON estrito: objeto simples, só campos permitidos, só valores primitivos e textos curtos. */
-export async function lerCorpoJson(req: any, limite: number, campos: readonly string[] = []): Promise<Record<string, unknown>> {
+export async function lerCorpoJson(req: any, limite: number, campos: readonly string[] = [], textoMax = TEXTO_MAX): Promise<Record<string, unknown>> {
   const tipo = String(req?.headers?.['content-type'] || '').trim();
   if (!TIPO_JSON.test(tipo)) throw new ErroCorpo(415, 'Envie os dados em JSON.');
   const declarado = req?.headers?.['content-length'];
@@ -68,7 +70,7 @@ export async function lerCorpoJson(req: any, limite: number, campos: readonly st
     if (!(v === null || tipoV === 'string' || tipoV === 'boolean' || (tipoV === 'number' && Number.isFinite(v)))) {
       throw new ErroCorpo(400, 'Formato inválido.');
     }
-    if (tipoV === 'string' && (v as string).length > TEXTO_MAX) throw new ErroCorpo(400, 'Texto grande demais.');
+    if (tipoV === 'string' && (v as string).length > textoMax) throw new ErroCorpo(400, 'Texto grande demais.');
   }
   return valor;
 }
@@ -93,7 +95,7 @@ export const rota = (handler: (req: any, res: any) => Promise<any> | any, opcoes
   }
   if (metodo !== 'GET' && metodo !== 'HEAD') {
     try {
-      const corpo = await lerCorpoJson(req, opcoes.limiteBytes ?? 4 * 1024, opcoes.campos ?? []);
+      const corpo = await lerCorpoJson(req, opcoes.limiteBytes ?? 4 * 1024, opcoes.campos ?? [], opcoes.textoMax);
       Object.defineProperty(req, 'body', { value: corpo, writable: true, configurable: true, enumerable: true });
     } catch (erro: any) {
       if (erro instanceof ErroCorpo) return res.status(erro.status).json({ success: false, error: erro.message });
