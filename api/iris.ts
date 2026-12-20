@@ -11,6 +11,7 @@ import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
 import { totalProposta } from '../lib/server/aviso-ficha.js';
 import { origemEsperada } from '../lib/server/session.js';
 import { criar } from './vendas.js';
+import { aprovarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 
 /**
  * Acesso da Íris (agente da Gisele no Hermes) ao app, de servidor para servidor, com a chave
@@ -24,6 +25,8 @@ const ACOES: Record<string, readonly string[]> = {
   vendas: ['action', 'lancamentoId'],
   ficha: ['action', 'vendaId'],
   buscar_cadastro: ['action', 'termo'],
+  previa_assinatura: ['action', 'vendaId'],
+  aprovar_assinatura: ['action', 'vendaId', 'confirmadoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
     'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'confirmadoPor'],
 };
@@ -45,10 +48,11 @@ function resumoVenda(req: any, v: any) {
     vendaId: v.id, cliente: primeiroNome(v.cliente_nome), unidade: v.unidade_rotulo || null, status: v.status,
     criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, convite: situacaoConvite(v.compra_convites),
     ...(areias && { pendencias: pendenciasAreias(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']) }),
+    assinatura: situacaoAssinatura(v.assinatura),
     painel: v.enviada_em ? painel(req, v.id) : null,
   };
 }
-const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
+const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
 
 async function handler(req: any, res: any) {
   if (!irisAutorizada(req)) return res.status(401).json({ success: false, error: 'Não autorizado.' });
@@ -99,6 +103,21 @@ async function handler(req: any, res: any) {
         referencia: referenciaCadastro(r), nome: r.nome, origem: r.origem, data: r.data,
         whatsapp: r.whatsapp && 'Final ' + r.whatsapp.slice(-4), traz: r.extras ? resumoExtras(r.extras) : [],
       })) });
+    }
+    if (b.action === 'previa_assinatura' || b.action === 'aprovar_assinatura') {
+      if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+      if (b.action === 'previa_assinatura') {
+        const p = await previaAssinatura(b.vendaId);
+        if (!p.encontrada) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
+        return res.status(200).json({ success: true, ...p, painel: painel(req, b.vendaId) });
+      }
+      // A Íris mostra a prévia à Gisele e só chama com a confirmação dela (ou do Robson).
+      if (b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {
+        return res.status(400).json({ success: false, error: 'Mostre a prévia à Gisele, peça a confirmação e informe confirmadoPor.' });
+      }
+      console.info(JSON.stringify({ ctx: 'iris aprovar assinatura', confirmadoPor: b.confirmadoPor }));
+      const r = await aprovarAssinatura(b.vendaId, b.confirmadoPor, { method: req.method, headers: req.headers });
+      return res.status(r.status).json(r.corpo);
     }
     // criar_convite
     if (b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {

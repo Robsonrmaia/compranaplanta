@@ -1,0 +1,213 @@
+// Envio da proposta do Areias do Sul para assinatura no ClickSign, depois da aprovação da Gisele.
+//
+// Fluxo: a Gisele aprova (painel ou Íris) → o app confere a ficha gravada, gera o PDF no servidor,
+// reserva a venda (status em_analise + dados.assinatura) e chama o webhook privado do n8n
+// (COMPRA_ASSINATURA_URL, cabeçalho X-Compra-Assinatura). O n8n confirma a reserva no retorno
+// (/api/assinatura, etapa "iniciada") antes de criar o documento; assim um envio repetido ou atrasado
+// não cria dois documentos. Depois avisa "documento", "enviada" ou "falhou". Assinam os proponentes
+// (titular e, quando houver, o 2º proponente/cônjuge), com verificação pelo WhatsApp.
+import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import { getServerSupabase } from './supabase.js';
+import { logErro } from './log.js';
+import { origemEsperada } from './session.js';
+import { mascararCpf, soDigitos } from '../shared/cpf.js';
+import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
+import { conferenciaAreias } from './areias-conferencia.js';
+import { pdfAreias } from './areias-pdf.js';
+
+export type Etapa = 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
+export type Assinatura = {
+  estado: Etapa; tentativa: string; aprovadaPor: string; aprovadaEm: string; atualizadaEm: string;
+  documento?: string; erro?: string;
+};
+export type Signatario = { nome: string; cpf: string; nascimento: string; celular: string; email: string; papel: 'titular' | 'segundo' };
+
+/** Sem retorno do n8n depois deste prazo, a Gisele pode aprovar de novo (o retorno antigo é recusado). */
+export const PRAZO_SEM_RETORNO_MS = 10 * 60 * 1000;
+const APROVADORES = new Set(['gisele', 'robson', 'painel']);
+
+const txt = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+/** Celular para o ClickSign: DDD + número, sem o 55. */
+const celularClicksign = (v: string) => { const d = soDigitos(v); return d.length >= 12 && d.startsWith('55') ? d.slice(2) : d; };
+
+export function signatariosAreias(f: Record<string, unknown>): Signatario[] {
+  const pessoa = (pre: string, papel: Signatario['papel']): Signatario => ({
+    nome: txt(f[pre + '.nome']).replace(/\s+/g, ' '), cpf: mascararCpf(txt(f[pre + '.cpf'])), nascimento: txt(f[pre + '.nascimento']),
+    celular: celularClicksign(txt(f[pre + '.whatsapp'])), email: txt(f[pre + '.email']).toLowerCase(), papel,
+  });
+  return [pessoa('titular', 'titular'), ...(temSegundo(f) ? [pessoa('conjuge', 'segundo')] : [])];
+}
+
+/** Para mostrar antes de confirmar: nome, papel e só o final do celular e o domínio do e-mail. */
+export const signatarioVisivel = (s: Signatario) => ({
+  nome: s.nome, papel: s.papel === 'titular' ? '1º proponente' : '2º proponente', celular: 'Final ' + s.celular.slice(-4),
+  email: s.email.replace(/^(.).*(@.*)$/, '$1…$2'),
+});
+
+/** O que impede o envio. Vazia = pode enviar. */
+export function impedimentos(f: Record<string, unknown>, referencia: Date): string[] {
+  const faltam = pendenciasAreias(f);
+  if (faltam.length) return faltam.map(x => 'Falta ' + x);
+  const pontos = conferenciaAreias(f, referencia).map(p => p.texto);
+  if (pontos.length) return pontos;
+  const pdf = pdfAreias(f);
+  return 'problemas' in pdf ? pdf.problemas : [];
+}
+
+type Venda = { id: string; status: string; atualizado_em: string; enviada_em: string | null; unidade_rotulo: string | null; dados: any };
+
+export async function lerVenda(vendaId: string): Promise<Venda | null> {
+  const { data, error } = await getServerSupabase().from('compra_vendas')
+    .select('id, status, atualizado_em, enviada_em, unidade_rotulo, dados').eq('id', vendaId)
+    .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).maybeSingle();
+  if (error) throw error;
+  return (data as Venda) || null;
+}
+
+/** Situação para o painel e para a Íris, sem dados pessoais. */
+export function situacaoAssinatura(a: Assinatura | null | undefined, agora = Date.now()) {
+  if (!a || typeof a !== 'object') return null;
+  const parada = (a.estado === 'enviando' || a.estado === 'iniciada') && agora - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS;
+  return { estado: a.estado, aprovadaPor: a.aprovadaPor, aprovadaEm: a.aprovadaEm, atualizadaEm: a.atualizadaEm,
+    comDocumento: !!a.documento, erro: a.erro || null, parada };
+}
+
+/** Pode (re)aprovar? Só sem documento criado: nunca arrisca dois documentos no ClickSign. */
+function podeAprovar(v: Venda, agora: number): string | null {
+  if (!v.dados?.areias || typeof v.dados.areias !== 'object') return 'A ficha ainda não foi recebida.';
+  const a: Assinatura | undefined = v.dados.assinatura;
+  if (v.status === 'enviada' && !a) return null;
+  if (!a) return 'A venda não está aguardando aprovação.';
+  if (a.documento) return a.estado === 'assinada' ? 'A proposta já foi assinada.'
+    : a.estado === 'enviada' ? 'A proposta já foi enviada para assinatura.'
+    : 'O documento já existe no ClickSign, mas o envio parou. Confira no ClickSign antes de qualquer novo envio.';
+  if (a.estado === 'falhou') return null;
+  // Antes de o n8n confirmar o início, nada foi criado no ClickSign: sem retorno no prazo, libera.
+  if (a.estado === 'enviando' && agora - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS) return null;
+  if (a.estado === 'iniciada' && agora - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS) {
+    return 'O envio começou e parou sem retorno. Confira no ClickSign antes de qualquer novo envio.';
+  }
+  return 'O envio para assinatura está em andamento.';
+}
+
+export async function previaAssinatura(vendaId: string) {
+  const v = await lerVenda(vendaId);
+  if (!v) return { encontrada: false as const };
+  const motivo = podeAprovar(v, Date.now());
+  const ficha = v.dados?.areias || {};
+  const referencia = v.enviada_em ? new Date(v.enviada_em) : new Date();
+  const problemas = v.dados?.areias ? impedimentos(ficha, referencia) : [];
+  return {
+    encontrada: true as const, podeEnviar: !motivo && !problemas.length, motivo, problemas,
+    unidade: v.unidade_rotulo || txt(ficha.unidade) || null,
+    signatarios: v.dados?.areias ? signatariosAreias(ficha).map(signatarioVisivel) : [],
+    assinatura: situacaoAssinatura(v.dados?.assinatura),
+  };
+}
+
+export function configAssinatura() {
+  const url = process.env.COMPRA_ASSINATURA_URL?.trim(), token = process.env.COMPRA_ASSINATURA_TOKEN?.trim();
+  if (!url || !token || token.length < 32) return null;
+  try { if (new URL(url).protocol !== 'https:') return null; } catch { return null; }
+  return { url, token };
+}
+
+/** Grava dados.assinatura só se a venda não mudou desde a leitura. */
+async function gravar(v: Venda, assinatura: Assinatura, status?: string) {
+  const { data, error } = await getServerSupabase().from('compra_vendas')
+    .update({ dados: { ...v.dados, assinatura }, ...(status ? { status } : {}) })
+    .eq('id', v.id).eq('status', v.status).eq('atualizado_em', v.atualizado_em)
+    .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).select('id').maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
+export type Resultado = { status: number; corpo: Record<string, unknown> };
+
+export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, req: any): Promise<Resultado> {
+  if (!APROVADORES.has(aprovadaPor)) return { status: 400, corpo: { success: false, error: 'Informe quem aprovou.' } };
+  const cfg = configAssinatura();
+  if (!cfg) return { status: 503, corpo: { success: false, code: 'assinatura_nao_configurada', error: 'O envio para assinatura ainda não foi configurado.' } };
+  const origem = origemEsperada(req);
+  if (!origem) return { status: 400, corpo: { success: false, error: 'Origem do app desconhecida.' } };
+  const v = await lerVenda(vendaId);
+  if (!v) return { status: 404, corpo: { success: false, error: 'Venda não encontrada.' } };
+  const agora = Date.now();
+  const motivo = podeAprovar(v, agora);
+  if (motivo) return { status: 409, corpo: { success: false, code: 'nao_pode_enviar', error: motivo } };
+  const ficha = v.dados.areias;
+  const problemas = impedimentos(ficha, v.enviada_em ? new Date(v.enviada_em) : new Date(agora));
+  if (problemas.length) return { status: 400, corpo: { success: false, code: 'ficha_com_pendencias', problemas, error: 'A ficha precisa de ajustes antes da assinatura: ' + problemas.slice(0, 3).join('; ') + '.' } };
+  const pdf = pdfAreias(ficha);
+  if (!('pdf' in pdf)) return { status: 400, corpo: { success: false, error: 'Não foi possível montar o PDF.' } };
+
+  const quando = new Date(agora).toISOString();
+  const assinatura: Assinatura = { estado: 'enviando', tentativa: randomUUID(), aprovadaPor, aprovadaEm: quando, atualizadaEm: quando };
+  if (!(await gravar(v, assinatura, 'em_analise'))) {
+    return { status: 409, corpo: { success: false, code: 'venda_mudou', error: 'A venda mudou agora há pouco. Atualize e confira antes de aprovar.' } };
+  }
+  const signatarios = signatariosAreias(ficha);
+  const unidade = v.unidade_rotulo || txt(ficha.unidade);
+  const corpo = {
+    tipo: 'proposta_areias', vendaId: v.id, tentativa: assinatura.tentativa, retorno: origem + '/api/assinatura',
+    documento: {
+      caminho: '/compra-na-planta/areias-do-sul-' + unidade.replace(/[^\w-]+/g, '-').slice(0, 30) + '-' + v.id.slice(0, 8) + '.pdf',
+      base64: pdf.pdf.toString('base64'), prazoDias: 7,
+    },
+    mensagem: 'Proposta de compra do Residencial Areias do Sul, unidade ' + unidade + '. Assinatura pela Sonho & Mar Imóveis.',
+    signatarios,
+  };
+  const controle = new AbortController();
+  const prazo = setTimeout(() => controle.abort(), 8_000);
+  try {
+    const r = await fetch(cfg.url, { method: 'POST', signal: controle.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Compra-Assinatura': cfg.token }, body: JSON.stringify(corpo) });
+    if (!r.ok) {
+      // O webhook responde ao receber: sem 2xx, o fluxo não começou e pode ser aprovado de novo.
+      const codigo = 'AS' + String(r.status).slice(0, 3);
+      logErro('assinatura envio', { code: codigo });
+      await registrarRetorno(v.id, assinatura.tentativa, 'falhou', { erro: codigo });
+      return { status: 502, corpo: { success: false, error: 'O serviço de assinatura recusou o envio. Nada foi enviado ao cliente.', diagnostico: codigo } };
+    }
+    return { status: 202, corpo: { success: true, estado: 'enviando', signatarios: signatarios.map(signatarioVisivel) } };
+  } catch (e: any) {
+    // Sem resposta: talvez o n8n tenha recebido. A reserva continua; sem retorno em 10 minutos, libera nova aprovação.
+    const diagnostico = logErro('assinatura envio', { code: e?.name === 'AbortError' ? 'PRAZO' : 'FALHA' });
+    return { status: 202, corpo: { success: true, estado: 'enviando', incerto: true, diagnostico,
+      aviso: 'O serviço de assinatura demorou a responder. Confira em alguns minutos se o envio foi feito.' } };
+  } finally {
+    clearTimeout(prazo);
+  }
+}
+
+const TRANSICOES: Record<string, Etapa[]> = {
+  iniciada: ['enviando'], documento: ['iniciada'], enviada: ['iniciada', 'documento'], falhou: ['enviando', 'iniciada', 'documento'], assinada: ['enviada'],
+};
+
+/** Aplica um retorno do n8n. Só a tentativa atual e na ordem certa; a resposta diz se o n8n pode seguir. */
+export async function registrarRetorno(vendaId: string, tentativa: string, etapa: string, extra: { documento?: string; erro?: string } = {}) {
+  if (!TRANSICOES[etapa]) return { ok: false, motivo: 'etapa' };
+  for (let i = 0; i < 2; i++) {
+    const v = await lerVenda(vendaId);
+    const a: Assinatura | undefined = v?.dados?.assinatura;
+    if (!v || !a || a.tentativa !== tentativa) return { ok: false, motivo: 'tentativa' };
+    if (a.estado === etapa) return { ok: true, repetido: true };
+    if (!TRANSICOES[etapa].includes(a.estado)) return { ok: false, motivo: 'ordem' };
+    if (etapa === 'assinada' && extra.documento && a.documento !== extra.documento) return { ok: false, motivo: 'documento' };
+    if (a.estado === 'enviando' && etapa === 'iniciada' && Date.now() - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS) return { ok: false, motivo: 'expirada' };
+    const nova: Assinatura = { ...a, estado: etapa as Etapa, atualizadaEm: new Date().toISOString(),
+      ...(extra.documento && (etapa === 'documento' || etapa === 'falhou') && !a.documento ? { documento: extra.documento } : {}),
+      ...(etapa === 'falhou' ? { erro: (extra.erro || 'FALHA').slice(0, 40) } : {}) };
+    if (await gravar(v, nova)) return { ok: true };
+  }
+  return { ok: false, motivo: 'concorrencia' };
+}
+
+const sha = (v: string) => createHash('sha256').update(v).digest();
+/** Confere o cabeçalho X-Compra-Assinatura do retorno do n8n. */
+export function retornoAutorizado(req: any) {
+  const cfg = configAssinatura();
+  const recebido = String(req?.headers?.['x-compra-assinatura'] || '');
+  return !!cfg && recebido.length >= 32 && recebido.length <= 256 && timingSafeEqual(sha(recebido), sha(cfg.token));
+}

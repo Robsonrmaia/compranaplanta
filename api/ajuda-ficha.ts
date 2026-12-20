@@ -2,8 +2,8 @@ import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
 import { chaveIp, obterLimiteStore } from '../lib/server/limite.js';
 import {
-  MODELO_PADRAO, REGRAS_AJUDA, REGRAS_CONVERSA, historicoValido, lerRespostaConversa, limparResposta,
-  montarConversa, montarMensagens, perguntaValida, rotuloCampo,
+  MODELO_PADRAO, REGRAS_AJUDA, REGRAS_CONVERSA, historicoValido, lerConferencia, lerRespostaConversa, limparResposta,
+  montarConferencia, montarConversa, montarMensagens, perguntaValida, resumoValido, rotuloCampo,
 } from '../lib/server/ajuda.js';
 
 const INDISPONIVEL = { success: false, error: 'O assistente está indisponível no momento. Fale com o seu corretor da Sonho & Mar.' };
@@ -16,9 +16,17 @@ const INDISPONIVEL = { success: false, error: 'O assistente está indisponível 
  * A chave da IA fica só no servidor. Limites por IP e geral por dia.
  */
 async function handler(req: any, res: any) {
-  const conversa = req.body.modo === 'conversa';
+  const conferir = req.body.modo === 'conferir';
+  // A conferência usa o mesmo aceite e os mesmos limites do modo conversa.
+  const conversa = req.body.modo === 'conversa' || conferir;
   let mensagens: any[];
-  if (conversa) {
+  if (conferir) {
+    if (req.body.consentimento !== 'sim') {
+      return res.status(400).json({ success: false, error: 'A conferência pelo assistente precisa do seu aceite.' });
+    }
+    if (!resumoValido(req.body.resumo)) return res.status(400).json({ success: false, error: 'Resumo inválido.' });
+    mensagens = montarConferencia(req.body.resumo);
+  } else if (conversa) {
     if (req.body.consentimento !== 'sim') {
       return res.status(400).json({ success: false, error: 'Para preencher conversando, confirme o aviso de uso dos dados.' });
     }
@@ -87,6 +95,14 @@ async function handler(req: any, res: any) {
     const dados = await r.json().catch(() => null);
     const conteudo = dados?.choices?.[0]?.message?.content;
     const cortada = dados?.choices?.[0]?.finish_reason === 'length';
+    if (conferir) {
+      const lido = lerConferencia(conteudo);
+      if (!lido) {
+        const diagnostico = logErro('ajuda ia', { code: cortada ? 'CORTE' : 'JSONX' });
+        return res.status(502).json({ ...INDISPONIVEL, diagnostico });
+      }
+      return res.status(200).json({ success: true, ok: lido.ok, avisos: lido.avisos });
+    }
     if (conversa) {
       const lido = lerRespostaConversa(conteudo);
       if (!lido) {
@@ -111,5 +127,5 @@ async function handler(req: any, res: any) {
 
 export default rota(handler, {
   metodos: ['POST'], exigirOrigin: true, limiteBytes: 40 * 1024, textoMax: 16_000,
-  campos: ['pergunta', 'campo', 'modo', 'consentimento', 'historico', 'preenchidos'],
+  campos: ['pergunta', 'campo', 'modo', 'consentimento', 'historico', 'preenchidos', 'resumo'],
 });

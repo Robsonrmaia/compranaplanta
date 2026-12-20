@@ -189,3 +189,22 @@ test('resposta cortada pelo limite de tokens vira erro com código próprio, sem
     respostaIa = { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Ok.' } }] }) };
   }
 });
+
+test('conferência antes do envio: só com aceite; resumo protegido; avisos só com campos da lista', async () => {
+  const resumo = 'Unidade: 12\nParcelas:\n- Mensal 1: quantidade 24, valor unitário R$ 2.500,00, 1º vencimento 2027-02-15\nObservações: falar com joao@x.com ou 73 98888-0001';
+  assert.equal((await pedir({ modo: 'conferir', resumo })).statusCode, 400);
+  assert.equal(chamadas.length, 0);
+  respostaIa = { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ ok: false, avisos: [
+    { campo: 'r5c4', texto: 'O vencimento da mensal cai no dia 15, mas o dia escolhido é 10.' },
+    { campo: 'senha', texto: 'Campo inventado.' }, { campo: 'r0c2', texto: '' }] }) } }] }) };
+  const res = await pedir({ modo: 'conferir', consentimento: 'sim', resumo });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.ok, false);
+  assert.deepEqual(res.body.avisos, [{ campo: 'r5c4', texto: 'O vencimento da mensal cai no dia 15, mas o dia escolhido é 10.' }, { campo: null, texto: 'Campo inventado.' }]);
+  const corpo = JSON.parse(chamadas[0].init.body);
+  assert.deepEqual(corpo.response_format, { type: 'json_object' });
+  assert.ok(!chamadas[0].init.body.includes('joao@x.com') && !chamadas[0].init.body.includes('98888-0001'));
+  respostaIa = { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"ok": true, "avisos": []}' } }] }) };
+  const ok = await pedir({ modo: 'conferir', consentimento: 'sim', resumo });
+  assert.deepEqual([ok.body.ok, ok.body.avisos], [true, []]);
+});

@@ -334,38 +334,119 @@ if(admin&&online){
 }
 // Dados principais: a mesma lista do servidor (lib/server/areias-obrigatorios.ts). Mude as duas juntas.
 const OBRIG_T={nome:'nome completo',estado:'estado civil',nacionalidade:'nacionalidade',nascimento:'data de nascimento',rg:'RG',orgaoEmissor:'órgão emissor',cpf:'CPF',profissao:'profissão',renda:'renda mensal',logradouro:'endereço',numero:'número',bairro:'bairro',cep:'CEP',cidade:'cidade/estado',whatsapp:'celular',email:'e-mail'};
-const OBRIG_C={nome:'nome completo',nascimento:'data de nascimento',rg:'RG',orgaoEmissor:'órgão emissor',cpf:'CPF',profissao:'profissão'};
+const OBRIG_C={nome:'nome completo',nascimento:'data de nascimento',rg:'RG',orgaoEmissor:'órgão emissor',cpf:'CPF',profissao:'profissão',whatsapp:'celular',email:'e-mail'};
 function vazioCampo(nome){
  const caixas=[...form.querySelectorAll('[name="'+CSS.escape(nome)+'"]')];
  if(!caixas.length)return true;
  if(caixas[0].type==='checkbox'||caixas[0].type==='radio')return !caixas.some(c=>c.checked);
  return !String(caixas[0].value||'').trim()
 }
+const casal=()=>/casad|uni[aã]o/i.test(field('titular.estado').value);
+// O 2º proponente assina junto: obrigatório se casado(a)/união estável ou se alguém começou a preenchê-lo.
+const temSegundo=()=>casal()||['nome','cpf','rg','nascimento','whatsapp','email'].some(c=>!vazioCampo('conjuge.'+c));
 function pendencias(){
  const f=[];const add=(name,rotulo)=>f.push({name,rotulo});
  if(vazioCampo('unidade'))add('unidade','unidade');
  for(const [c,r] of Object.entries(OBRIG_T))if(vazioCampo('titular.'+c))add('titular.'+c,'1º proponente: '+r);
  const email=field('titular.email').value.trim();
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add('titular.email','1º proponente: e-mail válido');
- if(/casad|uni[aã]o/i.test(field('titular.estado').value)){
-  if(vazioCampo('titular.regime'))add('titular.regime','1º proponente: regime de comunhão');
-  for(const [c,r] of Object.entries(OBRIG_C))if(vazioCampo('conjuge.'+c))add('conjuge.'+c,'2º proponente: '+r);
- }
+ if(casal()&&vazioCampo('titular.regime'))add('titular.regime','1º proponente: regime de comunhão');
+ if(temSegundo())for(const [c,r] of Object.entries(OBRIG_C))if(vazioCampo('conjuge.'+c))add('conjuge.'+c,'2º proponente: '+r);
  if(!lines.some((_,i)=>field('r'+i+'c2').value.trim()))add('r0c2','ao menos uma condição de pagamento');
  return f
 }
-function avisarPendencias(lista){
+// Coerência: as mesmas regras de lib/server/areias-conferencia.ts. Mude as duas juntas.
+function cpfOk(v){
+ const d=String(v||'').replace(/\D/g,'');if(d.length!==11||/^(\d)\1{10}$/.test(d))return false;
+ const dig=(b,p)=>{let s=0;for(let i=0;i<b.length;i++)s+=Number(b[i])*(p-i);const r=(s*10)%11;return r===10?0:r};
+ return dig(d.slice(0,9),10)===Number(d[9])&&dig(d.slice(0,10),11)===Number(d[10])
+}
+function dataReal(v){
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||'').trim());if(!m)return null;
+ const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+ return d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3]?d:null
+}
+function idade(n,em){let a=em.getUTCFullYear()-n.getUTCFullYear();if(em.getUTCMonth()<n.getUTCMonth()||(em.getUTCMonth()===n.getUTCMonth()&&em.getUTCDate()<n.getUTCDate()))a--;return a}
+function conferencia(){
+ const p=[],add=(name,rotulo)=>p.push({name,rotulo}),v=k=>(field(k)?.value||'').trim();
+ const hoje=new Date(),base=dataReal(v('data'))||new Date(Date.UTC(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()));
+ const pessoas=[['titular','1º proponente']].concat(temSegundo()?[['conjuge','2º proponente']]:[]);
+ for(const [pre,rot] of pessoas){
+  const cpf=v(pre+'.cpf');if(cpf&&!cpfOk(cpf))add(pre+'.cpf',rot+': CPF inválido, confira os dígitos');
+  const nasc=v(pre+'.nascimento');
+  if(nasc){const d=dataReal(nasc);
+   if(!d)add(pre+'.nascimento',rot+': data de nascimento inválida');
+   else{const a=idade(d,base);if(a<18)add(pre+'.nascimento',rot+': a data de nascimento indica menos de 18 anos');else if(a>110)add(pre+'.nascimento',rot+': confira o ano de nascimento')}}
+  const cel=v(pre+'.whatsapp');if(cel&&!/^\d{10,13}$/.test(cel.replace(/\D/g,'')))add(pre+'.whatsapp',rot+': celular com DDD inválido');
+  const email=v(pre+'.email');if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add(pre+'.email',rot+': e-mail inválido');
+  const cep=v(pre+'.cep');if(cep&&cep.replace(/\D/g,'').length!==8)add(pre+'.cep',rot+': CEP deve ter 8 dígitos');
+  const renda=v(pre+'.renda').replace(/^R\$\s*/i,'');
+  if(renda&&(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(renda)||Number(renda.replaceAll('.','').replace(',','.'))<=0))add(pre+'.renda',rot+': renda mensal em reais, por exemplo 5.000,00');
+ }
+ const c1=v('titular.cpf').replace(/\D/g,''),c2=v('conjuge.cpf').replace(/\D/g,'');
+ if(c1&&c1===c2)add('conjuge.cpf','2º proponente: o CPF é igual ao do 1º proponente');
+ const nn=t=>t.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
+ if(nn(v('titular.nome'))&&nn(v('titular.nome'))===nn(v('conjuge.nome')))add('conjuge.nome','2º proponente: o nome é igual ao do 1º proponente');
+ if(!vazioCampo('titular.regime')&&!casal())add('titular.regime','1º proponente: regime de comunhão marcado, mas o estado civil não é casado(a) nem união estável');
+ let ant=null,antL='';
+ lines.forEach((titulo,i)=>{
+  const bruto=v('r'+i+'c4');if(!bruto)return;
+  const d=dataReal(bruto);if(!d){add('r'+i+'c4','Parcelas: data do 1º vencimento inválida em '+titulo);return}
+  if(d<base)add('r'+i+'c4','Parcelas: o 1º vencimento de '+titulo+' é anterior à data da proposta');
+  if(i<=4&&ant&&d<ant)add('r'+i+'c4','Parcelas: o vencimento de '+titulo+' vem antes do de '+antL);
+  if(i<=4){ant=d;antL=titulo}
+ });
+ return p
+}
+function avisarPendencias(lista,tipo='preencher'){
  const rotulos=lista.map(x=>typeof x==='string'?x:x.rotulo);
- $('receipt').textContent='Antes de enviar, preencha: '+rotulos.slice(0,6).join(', ')+(rotulos.length>6?' e mais '+(rotulos.length-6)+'.':'.');
+ $('receipt').textContent=tipo==='revisar'
+  ?'O assistente pediu para revisar: '+rotulos.join(' ')+' Se estiver tudo certo, toque em Enviar de novo.'
+  :tipo==='corrigir'
+  ?'Antes de enviar, corrija: '+rotulos.slice(0,4).join('; ')+(rotulos.length>4?' e mais '+(rotulos.length-4)+'.':'.')
+  :'Antes de enviar, preencha: '+rotulos.slice(0,6).join(', ')+(rotulos.length>6?' e mais '+(rotulos.length-6)+'.':'.');
  const primeiro=lista.find(x=>typeof x!=='string');
  if(primeiro){const el=noVisivel(form.querySelector('[name="'+CSS.escape(primeiro.name)+'"]'));el?.focus();el?.scrollIntoView?.({block:'center'})}
- document.dispatchEvent(new CustomEvent('areias-pendencias',{detail:rotulos}));
+ document.dispatchEvent(new CustomEvent('areias-pendencias',{detail:{rotulos,tipo}}));
+}
+// Conferência pelo assistente: só quando o cliente já aceitou o modo conversa. Vai à IA um resumo
+// sem documentos. Se ela apontar algo, o envio para e mostra os pontos; enviar de novo com a ficha
+// igual segue em frente, porque quem decide é o cliente. Falha da IA não impede o envio.
+let conferirIA=null,iaRevisado='';
+function resumoIA(){
+ const v=k=>(field(k)?.value||'').trim();
+ const marcados=k=>[...form.querySelectorAll('[name="'+k+'"]')].filter(x=>x.checked).map(x=>x.value).join(', ')||'não informado';
+ const hoje=new Date(),base=dataReal(v('data'))||new Date(Date.UTC(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()));
+ const idadeDe=pre=>{const d=dataReal(v(pre+'.nascimento'));return d?idade(d,base)+' anos':'não informada'};
+ const l=['Unidade: '+(v('unidade')||'não informada')+(v('torre')?' · torre '+v('torre'):''),
+  '1º proponente: estado civil '+(v('titular.estado')||'não informado')+'; regime '+marcados('titular.regime')+'; idade '+idadeDe('titular'),
+  '2º proponente: '+(temSegundo()?'informado; estado civil '+(v('conjuge.estado')||'não informado')+'; idade '+idadeDe('conjuge'):'não informado'),
+  'Dia de vencimento escolhido: '+marcados('dia'),
+  'Data da proposta: '+(v('data')||'não informada'),
+  'Parcelas:'];
+ lines.forEach((t,i)=>{const val=v('r'+i+'c2');if(!val)return;
+  l.push('- '+t+': quantidade '+(v('r'+i+'c1')||'1')+', valor unitário R$ '+val+', total '+(field('r'+i+'c3')?.value||'')+', 1º vencimento '+(v('r'+i+'c4')||'não informado'))});
+ l.push('Total da proposta: '+$('sum').value);
+ if(v('obs'))l.push('Observações: '+v('obs').slice(0,600));
+ return l.join('\n').slice(0,3900)
+}
+async function revisarComIA(){
+ if(!conferirIA)return false;
+ const marca=JSON.stringify([...new FormData(form)]);
+ if(marca===iaRevisado)return false;
+ const r=await conferirIA(resumoIA());
+ if(!r||!r.avisos.length)return false;
+ iaRevisado=marca;
+ avisarPendencias(r.avisos.map(a=>a.campo&&field(a.campo)?{name:a.campo,rotulo:a.texto}:a.texto),'revisar');
+ return true
 }
 $('send').onclick=async()=>{
  const msg=$('receipt');msg.textContent='';
  totals();if(!relatar())return;
  const falta=pendencias();
  if(falta.length)return avisarPendencias(falta);
+ const incoerente=conferencia();
+ if(incoerente.length)return avisarPendencias(incoerente,'corrigir');
  const fail=(name,message)=>{msg.textContent=message;const el=noVisivel(field(name));el.focus();el.setCustomValidity(message);el.reportValidity();el.setCustomValidity('')};
  if(field('titular.nome').value.trim().length<2)return fail('titular.nome','Informe o nome completo.');
  if(field('titular.cpf').value.replace(/\D/g,'').length!==11)return fail('titular.cpf','Confira os 11 dígitos do CPF.');
@@ -380,6 +461,8 @@ $('send').onclick=async()=>{
  }
  if(!$('agree').checked){msg.textContent='Confirme a autorização de envio.';return}
  if(!draw()){$('layoutError').scrollIntoView({block:'center'});return}
+ $('send').disabled=true;
+ try{if(await revisarComIA())return}finally{$('send').disabled=false}
  const payload={...auth,confirmacao:'sim'};
  for(const [key,value] of new FormData(form)){
   if(['empreendimento','imob'].includes(key)||!value.trim())continue;
@@ -392,6 +475,7 @@ $('send').onclick=async()=>{
   const result=await r.json();
   if(!r.ok||result.success!==true){
    if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
+   if(result.code==='dados_incoerentes'&&Array.isArray(result.pontos)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.pontos.map(x=>x&&x.campo&&field(x.campo)?{name:x.campo,rotulo:String(x.texto||'')}:String(x?.texto||'')),'corrigir');return}
    msg.textContent=result.error||'Envio não confirmado. Confira os dados.';return}
   access=null;$('link').value=$('code').value='';freeze();
   msg.textContent=$('notice').textContent='Ficha recebida pela Sonho & Mar. Salve sua cópia em PDF. A proposta ainda passará por análise.';
@@ -779,13 +863,36 @@ form.addEventListener('input',()=>{if(folha.on)puxar()});
   }catch{pensando.remove();historico.pop();nota('Sem conexão. Tente de novo em instantes.',true)}
   finally{ocupado=false;$('ajudaResponder').disabled=false;$('ajudaTexto').focus()}
  }
+ conferirIA=async resumo=>{
+  if(!aceite)return null;
+  abrir(true);mostrar('ajudaConversa');
+  const pensando=nota('Conferindo a ficha antes do envio…'),controle=new AbortController(),prazo=setTimeout(()=>controle.abort(),25000);
+  try{
+   const r=await fetch('/api/ajuda-ficha',{method:'POST',headers:{'Content-Type':'application/json'},signal:controle.signal,
+    body:JSON.stringify({modo:'conferir',consentimento:'sim',resumo})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok||!d.success){nota('Não consegui conferir agora. A ficha segue para análise da equipe.');return null}
+   const avisos=Array.isArray(d.avisos)?d.avisos.filter(a=>a&&typeof a.texto==='string'):[];
+   if(!avisos.length)nota('Conferi a ficha e está tudo coerente. Enviando…');
+   return {avisos}
+  }catch{nota('Não consegui conferir agora. A ficha segue para análise da equipe.');return null}
+  finally{clearTimeout(prazo);pensando.remove()}
+ };
  $('ajudaResponder').onclick=()=>{const t=$('ajudaTexto').value;$('ajudaTexto').value='';falar(t)};
  // Envio bloqueado por dados faltando: o assistente abre, lista o que falta e oferece ajuda.
  document.addEventListener('areias-pendencias',e=>{
-  const lista=(e.detail||[]).slice(0,12);if(!lista.length)return;
+  const lista=(e.detail?.rotulos||[]).slice(0,12);if(!lista.length)return;
+  const corrigir=e.detail?.tipo==='corrigir';
   abrir(true);
-  if(aceite){mostrar('ajudaConversa');nota('Antes de enviar, falta: '+lista.join(', ')+'.');falar('Tentei enviar, mas falta preencher: '+lista.join(', ')+'. Me ajude com esses dados.',true);return}
-  $('ajudaOla').textContent='Quase lá! Antes de enviar, falta preencher: '+lista.join(', ')+'. Quer que eu te ajude a completar conversando?';
+  if(e.detail?.tipo==='revisar'){mostrar('ajudaConversa');nota('Conferi a ficha antes do envio e peço que revise: '+lista.join(' ')+' Se estiver tudo certo, toque em Enviar de novo.',true);return}
+  if(aceite){
+   mostrar('ajudaConversa');
+   if(corrigir){nota('Antes de enviar, corrija: '+lista.join('; ')+'.');falar('Tentei enviar, mas a conferência pediu para corrigir: '+lista.join('; ')+'. Me ajude a acertar.',true)}
+   else{nota('Antes de enviar, falta: '+lista.join(', ')+'.');falar('Tentei enviar, mas falta preencher: '+lista.join(', ')+'. Me ajude com esses dados.',true)}
+   return}
+  $('ajudaOla').textContent=corrigir
+   ?'Conferi a ficha antes do envio e encontrei pontos para corrigir: '+lista.join('; ')+'. Quer que eu te ajude a acertar conversando?'
+   :'Quase lá! Antes de enviar, falta preencher: '+lista.join(', ')+'. Quer que eu te ajude a completar conversando?';
   mostrar('ajudaInicio');
  });
  $('ajudaTexto').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ajudaResponder').click()}});
