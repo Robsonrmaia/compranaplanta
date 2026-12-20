@@ -135,7 +135,8 @@ test('modo conversa devolve mensagem e só campos válidos da lista', async () =
   const corpo = JSON.parse(chamadas[0].init.body);
   assert.deepEqual(corpo.response_format, { type: 'json_object' });
   assert.deepEqual(corpo.provider, { data_collection: 'deny' });
-  assert.equal(corpo.max_tokens, 700);
+  assert.equal(corpo.max_tokens, 2000);
+  assert.deepEqual(corpo.reasoning, { effort: 'low', exclude: true });
   assert.match(corpo.messages[1].content, /titular\.whatsapp/);
   assert.ok(!corpo.messages[1].content.includes('lixo'));
   assert.equal(corpo.messages.at(-1).role, 'user');
@@ -169,4 +170,22 @@ test('validação de valores segue as regras do formulário', async () => {
   assert.equal(validarValor('titular.renda', 'nove mil'), null);
   assert.equal(validarValor('r6c1', '0'), null);
   assert.equal(validarValor('imob', 'Outra'), null);
+});
+
+test('resposta cortada pelo limite de tokens vira erro com código próprio, sem texto vazio ao cliente', async () => {
+  respostaIa = { ok: true, status: 200, json: async () => ({ choices: [{ finish_reason: 'length', message: { content: '' } }] }) };
+  const erros: string[] = [];
+  const original = console.error;
+  console.error = (...a: any[]) => { erros.push(a.map(String).join(' ')); };
+  try {
+    const res = await pedir({ pergunta: 'O que é regime de comunhão?', campo: 'titular.regime' });
+    assert.equal(res.statusCode, 502);
+    assert.ok(erros.some((e) => e.includes('CORTE')));
+    const corpo = JSON.parse(chamadas[0].init.body);
+    assert.equal(corpo.max_tokens, 1200);
+    assert.deepEqual(corpo.reasoning, { effort: 'low', exclude: true });
+  } finally {
+    console.error = original;
+    respostaIa = { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Ok.' } }] }) };
+  }
 });
