@@ -107,7 +107,8 @@ async function handler(req: any, res: any) {
     const { confirmadoPor, action: _a, ...resto } = b;
     const corpo = { ...resto, action: 'criar', preencherFicha: true };
     console.info(JSON.stringify({ ctx: 'iris criar convite', confirmadoPor, comCadastro: Boolean(b.cadastroReferencia && b.cadastroAutorizado === true) }));
-    return criar({ ...req, body: corpo }, res);
+    // Os cabeçalhos da requisição do Node ficam no protótipo e se perdem num spread: repassa explicitamente.
+    return criar({ method: req.method, headers: req.headers, body: corpo }, res);
   } catch (e) {
     const diagnostico = logErro('iris consulta', e);
     return res.status(502).json({ success: false, error: 'Não foi possível consultar agora.', diagnostico });

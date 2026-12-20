@@ -76,3 +76,14 @@ test('gerar convite exige quem confirmou; com a confirmação, cria a venda e de
   assert.match(com.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
   assert.match(com.body.codigo, /^\d{8}$/);
 });
+
+test('gerar convite funciona com a requisição real do Node, em que os cabeçalhos ficam no protótipo', async () => {
+  const base = fakeReq({ body: { action: 'criar_convite', chaveIdempotencia: K1, lancamentoId: L1, clienteNome: 'Paula Teste Lima',
+    clienteWhatsapp: '73988880001', confirmadoPor: 'robson' }, headers: { host: 'compranaplanta.vercel.app', authorization: 'Bearer ' + CHAVE } });
+  const proto = Object.defineProperty({}, 'headers', { get: () => base.headers, enumerable: false });
+  const req = Object.assign(Object.create(proto), { method: base.method, body: base.body });
+  const res = fakeRes();
+  await handler(req, res);
+  assert.equal(res.statusCode, 201);
+  assert.match(res.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
+});
