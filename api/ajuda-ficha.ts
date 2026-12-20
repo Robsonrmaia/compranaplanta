@@ -69,7 +69,11 @@ async function handler(req: any, res: any) {
       body: JSON.stringify({
         model: process.env.COMPRA_IA_MODELO?.trim() || MODELO_PADRAO,
         messages: mensagens,
-        max_tokens: conversa ? 700 : 350,
+        // O modelo pode raciocinar antes de responder, e esse raciocínio consome o limite de tokens.
+        // Com limite curto, perguntas mais elaboradas voltavam sem texto. Raciocínio curto e oculto,
+        // e espaço suficiente para a resposta.
+        max_tokens: conversa ? 2000 : 1200,
+        reasoning: { effort: 'low', exclude: true },
         temperature: conversa ? 0.2 : 0.3,
         ...(conversa ? { response_format: { type: 'json_object' } } : {}),
         // Só provedores que não guardam nem usam o conteúdo para treino.
@@ -82,17 +86,18 @@ async function handler(req: any, res: any) {
     }
     const dados = await r.json().catch(() => null);
     const conteudo = dados?.choices?.[0]?.message?.content;
+    const cortada = dados?.choices?.[0]?.finish_reason === 'length';
     if (conversa) {
       const lido = lerRespostaConversa(conteudo);
       if (!lido) {
-        const diagnostico = logErro('ajuda ia', { code: 'JSONX' });
+        const diagnostico = logErro('ajuda ia', { code: cortada ? 'CORTE' : 'JSONX' });
         return res.status(502).json({ success: false, error: 'Não entendi a última resposta. Pode repetir de outro jeito?', diagnostico });
       }
       return res.status(200).json({ success: true, resposta: lido.mensagem, campos: lido.campos, recusados: lido.recusados });
     }
     const resposta = limparResposta(conteudo);
     if (!resposta) {
-      const diagnostico = logErro('ajuda ia', { code: 'VAZIO' });
+      const diagnostico = logErro('ajuda ia', { code: cortada ? 'CORTE' : 'VAZIO' });
       return res.status(502).json({ ...INDISPONIVEL, diagnostico });
     }
     return res.status(200).json({ success: true, resposta });
