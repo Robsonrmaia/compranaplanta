@@ -1,3 +1,4 @@
+import { mascararCpf } from '../../lib/shared/cpf';
 export type EstadoCivil = '' | 'solteiro' | 'casado' | 'uniao_estavel' | 'divorciado' | 'viuvo';
 
 export type Pessoa = {
@@ -12,13 +13,31 @@ export type ChaveCampo = `titular.${keyof Pessoa}` | `conjuge.${keyof Pessoa}` |
 
 export type TipoDocumento = 'foto_titular' | 'residencia' | 'renda_titular' | 'foto_conjuge' | 'casamento' | 'renda_conjuge';
 
-export type InicioFicha = Pick<Pessoa, 'nome' | 'whatsapp' | 'email' | 'profissao' | 'nacionalidade'>;
+export type InicioFicha = Pick<Pessoa, 'nome' | 'whatsapp' | 'email' | 'profissao' | 'nacionalidade'> & {
+  /** Só quando a equipe usou um cadastro anterior com autorização. O servidor já limpou cada valor. */
+  cadastroAnterior?: true;
+  cpf?: string; rg?: string; estadoCivil?: string;
+  endereco?: Partial<Endereco>;
+  conjuge?: Partial<Pick<Pessoa, 'nome' | 'cpf' | 'rg' | 'profissao' | 'nacionalidade' | 'whatsapp' | 'email'>>;
+};
+
+const texto = (v: unknown) => (typeof v === 'string' ? v : '');
+
 export function fichaInicial(inicio?: InicioFicha) {
   const f = fichaVazia();
-  if (inicio) {
-    for (const chave of ['nome', 'whatsapp', 'email', 'profissao', 'nacionalidade'] as const) {
-      if (typeof inicio[chave] === 'string') f.titular[chave] = inicio[chave];
-    }
+  if (!inicio) return f;
+  for (const chave of ['nome', 'whatsapp', 'email', 'profissao', 'nacionalidade'] as const) {
+    if (typeof inicio[chave] === 'string') f.titular[chave] = inicio[chave];
+  }
+  if (inicio.cadastroAnterior !== true) return f;
+  f.titular.cpf = mascararCpf(texto(inicio.cpf));
+  f.titular.rg = texto(inicio.rg);
+  const estado = ESTADOS_CIVIS.find(e => e.valor === inicio.estadoCivil);
+  if (estado) f.estadoCivil = estado.valor;
+  for (const chave of Object.keys(f.endereco) as (keyof Endereco)[]) f.endereco[chave] = texto(inicio.endereco?.[chave]);
+  if (temConjuge(f.estadoCivil)) {
+    for (const chave of ['nome', 'rg', 'profissao', 'nacionalidade', 'whatsapp', 'email'] as const) f.conjuge[chave] = texto(inicio.conjuge?.[chave]);
+    f.conjuge.cpf = mascararCpf(texto(inicio.conjuge?.cpf));
   }
   return f;
 }

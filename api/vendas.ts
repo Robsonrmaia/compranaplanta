@@ -1,4 +1,4 @@
-import { complementos } from '../lib/server/cadastros.js';
+import { cadastroPorReferencia, complementos, limparExtras, mesmoNome } from '../lib/server/cadastros.js';
 import { origemEsperada, requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota, somenteCampos } from '../lib/server/http.js';
@@ -73,7 +73,7 @@ function responderErroRpc(res: any, error: any, contexto: Contexto, naoEncontrad
 }
 
 const linhaDe = (data: any) => (Array.isArray(data) ? data[0] : data);
-const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias', 'email', 'profissao', 'nacionalidade', 'preencherFicha'] as const;
+const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias', 'email', 'profissao', 'nacionalidade', 'preencherFicha', 'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado'] as const;
 const CAMPOS_LINK = ['action', 'vendaId', 'validadeDias'] as const;
 const CAMPOS_CANCELAR = ['action', 'vendaId'] as const;
 const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as const;
@@ -118,12 +118,24 @@ async function criar(req: any, res: any) {
     });
   }
   // A criação é atômica. Os campos opcionais não podem apagar uma ficha já iniciada.
-  const inicio = complementos(b);
   let aviso: string | undefined;
+  let inicio: Record<string, unknown> = { ...complementos(b), versao: 1 };
+  // Cadastro anterior (locação, temporada, compra): só com a autorização marcada pela equipe. A busca é
+  // refeita aqui, então o painel nunca recebe nem reenvia CPF, RG, endereço ou dados do cônjuge.
+  if (b.preencherFicha === true && b.cadastroReferencia !== undefined && b.cadastroAutorizado === true) {
+    try {
+      const cadastro = await cadastroPorReferencia(b.cadastroTermo, b.cadastroReferencia);
+      if (!cadastro?.extras) aviso = 'Venda criada com os dados básicos. O cadastro anterior mudou ou não foi encontrado; busque de novo para completar.';
+      else if (!mesmoNome(cadastro.nome, nome)) aviso = 'Venda criada com os dados básicos. O nome da venda é diferente do cadastro escolhido, então o cadastro anterior não foi usado.';
+      else inicio = { ...inicio, versao: 2, cadastro: { ...limparExtras(cadastro.extras), origem: cadastro.origem, autorizadoEm: new Date().toISOString() } };
+    } catch {
+      aviso = 'Venda criada com os dados básicos. A busca do cadastro anterior falhou agora.';
+    }
+  }
   if (b.preencherFicha === true) {
     try {
       const gravacao = await getServerSupabase().from('compra_vendas')
-        .update({ dados: { inicio: { ...inicio, versao: 1 } } }).eq('id', linha.venda_id).eq('chave_idempotencia', b.chaveIdempotencia)
+        .update({ dados: { inicio } }).eq('id', linha.venda_id).eq('chave_idempotencia', b.chaveIdempotencia)
         .eq('status', 'aguardando_cliente').eq('dados', '{}').is('eliminacao_iniciada_em', null)
         .is('dados_removidos_em', null).select('id').maybeSingle();
       if (gravacao.error || !gravacao.data) throw new Error();

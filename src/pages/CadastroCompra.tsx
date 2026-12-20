@@ -3,9 +3,13 @@ import { FileSignature, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import type { InicioFicha } from '../convite/tipos';
 
-type Registro = InicioFicha & { origem: string; data: string | null };
-type Resumo = Omit<Registro, 'profissao' | 'nacionalidade'> & { referencia: string };
+type Basico = Pick<InicioFicha, 'nome' | 'whatsapp' | 'email' | 'profissao' | 'nacionalidade'>;
+/** O que o painel recebe ao escolher um cadastro: contato, a referência e só a lista do que mais ele traz. */
+export type Registro = Basico & { origem: string; data: string | null; referencia: string; traz: string[]; termo: string };
+type Resumo = Omit<Basico, 'profissao' | 'nacionalidade'> & { origem: string; data: string | null; referencia: string };
 const fontes: Record<string,string> = { CRM: 'Lead do CRM', LOCADOR: 'Locador', LOCATARIO: 'Locatário', COMPRADOR: 'Comprador' };
+
+export const FONTES = fontes;
 
 export function BuscaCadastro({ usar }: { usar: (r: Registro) => void }) {
   const [termo, mudar] = useState('');
@@ -27,7 +31,7 @@ export function BuscaCadastro({ usar }: { usar: (r: Registro) => void }) {
       <label className="font-semibold text-atlantico" htmlFor="pesquisa-comprador">Buscar no CRM e nas fichas de cadastro</label>
       <div className="mt-2 flex gap-2">
         <input id="pesquisa-comprador" type="search" autoComplete="off" disabled={ocupado} required minLength={3} maxLength={80}
-          className="min-w-0 flex-1 rounded-lg border border-nevoa/40 bg-white p-2" value={termo} placeholder="Nome ou telefone com DDD"
+          className="min-w-0 flex-1 rounded-lg border border-nevoa/40 bg-white p-2" value={termo} placeholder="Nome, telefone com DDD ou CPF"
           onChange={e => { mudar(e.target.value); listar([]); avisar(''); }} />
         <button disabled={ocupado} className="flex items-center gap-1 rounded-lg bg-oceano px-3 text-white"><Search size={15}/>{ocupado ? 'Buscando…' : 'Buscar'}</button>
       </div>
@@ -39,8 +43,8 @@ export function BuscaCadastro({ usar }: { usar: (r: Registro) => void }) {
           if (!window.confirm('Usar os dados de ' + r.nome + ' nesta compra? Confira se é a mesma pessoa. Isso substituirá os dados digitados na nova venda.')) return;
           aguardar(true);
           try {
-            const resposta = await api<{ cadastro: Registro }>('/api/cadastros', { method: 'POST', body: { termo, referencia: r.referencia } });
-            usar(resposta.cadastro); listar([]); mudar(''); avisar('Dados de ' + fontes[r.origem] + ' aplicados. Revise abaixo antes de gerar o convite.');
+            const resposta = await api<{ cadastro: Omit<Registro, 'termo'> }>('/api/cadastros', { method: 'POST', body: { termo, referencia: r.referencia } });
+            usar({ ...resposta.cadastro, traz: resposta.cadastro.traz ?? [], termo }); listar([]); mudar(''); avisar('Dados de ' + fontes[r.origem] + ' aplicados. Revise abaixo antes de gerar o convite.');
           } catch (err) { listar([]); avisar(err instanceof Error ? err.message : 'Busca indisponível.'); }
           finally { aguardar(false); }
         }}>
