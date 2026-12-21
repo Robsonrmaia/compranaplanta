@@ -26,6 +26,10 @@ test('token vai depois do #, fora do caminho enviado ao servidor', () => {
   const link = linkConvite('https://compranaplanta.vercel.app/', 'abc');
   assert.equal(link, 'https://compranaplanta.vercel.app/convite#abc');
   assert.equal(new URL(link).pathname, '/convite');
+  // Com o código: vai junto no fragmento, que o navegador não envia ao servidor.
+  const comCodigo = linkConvite('https://compranaplanta.vercel.app', 'abc', '01234567');
+  assert.equal(comCodigo, 'https://compranaplanta.vercel.app/convite#abc.01234567');
+  assert.equal(new URL(comCodigo).pathname + new URL(comCodigo).search, '/convite');
 });
 
 test('situação considera só o convite mais recente', () => {

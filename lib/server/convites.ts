@@ -1,5 +1,5 @@
 /**
- * Convite do cliente: link e código separado, com validade e cancelável.
+ * Convite do cliente: link com o código embutido, com validade e cancelável.
  * O token (32 bytes aleatórios) aparece uma única vez, no link. O banco guarda só o HMAC do par.
  * O token vai depois do "#" no link, então não chega ao servidor nos logs de acesso nem no Referer.
  */
@@ -28,7 +28,9 @@ export const validadeDias = (valor: unknown) => {
   return Number.isInteger(n) && n >= 1 && n <= 30 ? n : VALIDADE_PADRAO_DIAS;
 };
 
-export const linkConvite = (origem: string, token: string) => `${origem.replace(/\/+$/, '')}/convite#${token}`;
+/** O código vai junto, depois do token, para o cliente só abrir o link (pedido do Robson em 21/12). */
+export const linkConvite = (origem: string, token: string, codigo?: string) =>
+  `${origem.replace(/\/+$/, '')}/convite#${token}${codigo ? '.' + codigo : ''}`;
 
 export type SituacaoConvite = 'aberto' | 'expirado' | 'cancelado' | 'sem_link';
 type LinhaConvite = { expira_em: string; revogado_em: string | null; criado_em: string; ultimo_acesso_em?: string | null; acessos?: number };

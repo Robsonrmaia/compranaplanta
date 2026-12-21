@@ -1,6 +1,7 @@
 import { ehAreias } from '../impressao/areias';
 import { BuscaCadastro, Assinatura, FONTES } from './CadastroCompra';
 import { EnvioAssinatura, type SituacaoAssinatura } from './EnvioAssinatura';
+import { mensagemConvite } from '../convite/mensagem';
 
 // Cadastro anterior escolhido na busca. O painel guarda só a referência: CPF, RG, endereço e cônjuge
 // ficam no servidor e só entram na venda com a autorização marcada.
@@ -20,7 +21,7 @@ type Venda = {
   status: string; criadoEm: string; enviadaEm: string | null; convite: Convite; assinatura?: SituacaoAssinatura;
 };
 type Resposta = { tabelasPendentes: boolean; unidades: Unidade[]; vendas: Venda[] };
-type LinkNovo = { codigo: string; vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null };
+type LinkNovo = { codigo: string; vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null; empreendimento: string; unidade: string | null };
 type VendaRecuperada = { vendaId: string; clienteNome: string; clienteWhatsapp: string | null; linkAtivo: boolean };
 type Consulta = { encontrada: boolean; vendaId?: string; clienteNome?: string; clienteWhatsapp?: string | null; convite?: Convite };
 
@@ -41,47 +42,47 @@ const SITUACAO: Record<Convite['situacao'], { texto: string; classe: string }> =
   sem_link: { texto: 'Sem link', classe: 'bg-slate-100 text-slate-600' },
 };
 
-function mensagemWhatsApp(l: LinkNovo) {
-  const primeiro = l.clienteNome.split(' ')[0];
-  const ate = l.expiraEm ? `, válido até ${dataBr(l.expiraEm)}` : '';
-  return `Olá, ${primeiro}! Aqui é da Sonho & Mar Imóveis. Você receberá um código separadamente. Abra sua ficha neste link${ate}: ${l.link}`;
-}
+/** Rótulo curto da unidade para a mensagem: "302 · 2 quartos" vira "302". */
+const unidadeCurta = (rotulo: string | null | undefined) => (rotulo ? rotulo.split(' · ')[0].trim() || null : null);
 
 function LinkGerado({ dados, aoFechar }: { dados: LinkNovo; aoFechar: () => void }) {
-  const [copiado, setCopiado] = useState(false);
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(dados.link); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { /* o campo continua selecionável */ }
+  const [copiado, setCopiado] = useState<'' | 'mensagem' | 'link'>('');
+  const caixa = useRef<HTMLDivElement>(null);
+  // O formulário e a lista ficam abaixo: no celular o convite aparecia fora da tela. Rola até ele.
+  useEffect(() => { caixa.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); caixa.current?.focus({ preventScroll: true }); }, []);
+  const mensagem = mensagemConvite({ clienteNome: dados.clienteNome, empreendimento: dados.empreendimento, unidade: dados.unidade, link: dados.link, codigo: dados.codigo, expiraEm: dados.expiraEm });
+  const copiar = async (qual: 'mensagem' | 'link') => {
+    try { await navigator.clipboard.writeText(qual === 'mensagem' ? mensagem : dados.link); setCopiado(qual); setTimeout(() => setCopiado(''), 2000); } catch { /* o texto continua selecionável */ }
   };
-  const texto = encodeURIComponent(mensagemWhatsApp(dados));
-  const whatsapp = `https://wa.me/${dados.whatsapp || ''}?text=${texto}`;
-  // Confere o destinatário antes de abrir o WhatsApp: o link dá acesso à ficha do cliente.
+  const whatsapp = `https://wa.me/${dados.whatsapp || ''}?text=${encodeURIComponent(mensagem)}`;
+  // Confere o destinatário antes de abrir o WhatsApp: o link já abre a ficha do cliente.
   const confirmarDestino = (e: React.MouseEvent) => {
     const numero = dados.whatsapp ? `+${dados.whatsapp}` : 'um contato que você vai escolher no WhatsApp';
-    if (!window.confirm(`Enviar o link de ${dados.clienteNome} para ${numero}? Confira se é o número do próprio cliente.`)) e.preventDefault();
+    if (!window.confirm(`Enviar a ficha de ${dados.clienteNome} para ${numero}? Confira se é o número do próprio cliente: o link já abre a ficha.`)) e.preventDefault();
   };
   return (
-    <div className="space-y-3 rounded-2xl border border-mare/30 bg-mare/5 p-4">
+    <div ref={caixa} tabIndex={-1} className="scroll-mt-28 space-y-3 rounded-2xl border border-mare/30 bg-mare/5 p-4 outline-none">
       <div className="flex items-start justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-atlantico"><Link2 size={16} /> Link de {dados.clienteNome}</p>
+        <p className="flex items-center gap-2 text-sm font-semibold text-atlantico"><Link2 size={16} /> Convite de {dados.clienteNome}</p>
         <button onClick={aoFechar} aria-label="Fechar" className="rounded p-1 text-slate-500 hover:bg-white"><X size={16} /></button>
       </div>
-      <div className="rounded-xl bg-white px-4 py-3 text-sm text-atlantico">
-        <p>Código de acesso</p>
-        <strong className="font-mono text-2xl tracking-widest">{dados.codigo}</strong>
-        <p className="mt-1 text-xs">Confirme a identidade e informe o código por outro canal, como uma ligação para o número já conferido. Nunca envie junto com o link.</p>
-      </div>
-      <input readOnly value={dados.link} onFocus={(e) => e.currentTarget.select()} className="w-full rounded-lg border border-nevoa/40 bg-white px-3 py-2 font-mono text-xs text-slate-700" />
+      <p className="text-xs text-slate-600">Mensagem pronta para o cliente. O link já leva o código ({dados.codigo}), então mande só para o número do próprio cliente.</p>
+      <textarea readOnly value={mensagem} rows={12} onFocus={(e) => e.currentTarget.select()}
+        className="w-full rounded-lg border border-nevoa/40 bg-white px-3 py-2 text-sm text-slate-700" />
       <div className="flex flex-wrap gap-2">
-        <button onClick={copiar} className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-sm text-white hover:bg-oceano">
-          {copiado ? <Check size={16} /> : <Copy size={16} />} {copiado ? 'Copiado' : 'Copiar link'}
+        <button onClick={() => copiar('mensagem')} className="flex items-center gap-2 rounded-lg bg-atlantico px-3 py-2 text-sm text-white hover:bg-oceano">
+          {copiado === 'mensagem' ? <Check size={16} /> : <Copy size={16} />} {copiado === 'mensagem' ? 'Copiada' : 'Copiar mensagem'}
         </button>
         <a href={whatsapp} target="_blank" rel="noopener noreferrer" onClick={confirmarDestino} className="flex items-center gap-2 rounded-lg border border-mare/40 bg-white px-3 py-2 text-sm text-oceano hover:bg-creme">
           <MessageCircle size={16} /> Abrir no WhatsApp
         </a>
+        <button onClick={() => copiar('link')} className="flex items-center gap-2 rounded-lg border border-nevoa/40 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-creme">
+          {copiado === 'link' ? <Check size={16} /> : <Copy size={16} />} {copiado === 'link' ? 'Copiado' : 'Copiar só o link'}
+        </button>
       </div>
       <p className="text-xs text-slate-600">
         {dados.expiraEm ? `Válido até ${dataBr(dados.expiraEm, true)}. ` : ''}
-        O link e o código aparecem só agora. Gerar outro convite invalida os dois.
+        A mensagem, o link e o código aparecem só agora. Gerar outro convite invalida os anteriores.
       </p>
     </div>
   );
@@ -111,6 +112,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
   // Venda criada num envio anterior cuja resposta se perdeu: o link original não volta (só o hash
   // fica no banco). O administrador decide se gera um novo.
   const [recuperada, setRecuperada] = useState<VendaRecuperada | null>(null);
+  // Avisos ficam no topo do painel: rola até eles para não passarem despercebidos no celular.
+  useEffect(() => { if (erro || recuperada) painel.current?.scrollTo({ top: 0, behavior: 'smooth' }); }, [erro, recuperada]);
 
   /** Pergunta ao servidor se o envio pendente criou a venda. true = resolvido (venda achada). */
   const consultarPendente = async (chave: string): Promise<boolean> => {
@@ -149,7 +152,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
         if (r.reaproveitada || !r.link || !r.codigo) {
           setRecuperada({ vendaId: r.vendaId, clienteNome: form.clienteNome.trim(), clienteWhatsapp: r.clienteWhatsapp, linkAtivo: r.linkAtivo });
         } else {
-          setLinkNovo({ vendaId: r.vendaId, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
+          setLinkNovo({ vendaId: r.vendaId, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp,
+            empreendimento: empreendimento.nome, unidade: unidadeCurta(dados?.unidades.find((u) => u.id === form.unidadeId)?.rotulo) });
         }
         setForm(FORM_VAZIO);
         await carregar();
@@ -168,12 +172,13 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
     } finally { setEnviando(false); }
   };
 
-  const novoLink = async (v: Pick<Venda, 'id' | 'clienteNome' | 'clienteWhatsapp'> & { convite: Pick<Convite, 'situacao'> }) => {
+  const novoLink = async (v: Pick<Venda, 'id' | 'clienteNome' | 'clienteWhatsapp'> & { unidade?: string | null; convite: Pick<Convite, 'situacao'> }) => {
     if (v.convite.situacao === 'aberto' && !window.confirm(`Gerar um novo link para ${v.clienteNome}? O link atual deixa de funcionar.`)) return;
     setErro('');
     try {
       const r = await api<{ codigo: string; link: string; expiraEm: string | null }>('/api/vendas', { method: 'POST', body: { action: 'novo_link', vendaId: v.id, validadeDias: 7 } });
-      setLinkNovo({ vendaId: v.id, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: v.clienteNome, whatsapp: v.clienteWhatsapp });
+      setLinkNovo({ vendaId: v.id, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: v.clienteNome, whatsapp: v.clienteWhatsapp,
+        empreendimento: empreendimento.nome, unidade: unidadeCurta(v.unidade) });
       if (recuperada?.vendaId === v.id) setRecuperada(null);
       await carregar();
     } catch (er) { falha(er); }

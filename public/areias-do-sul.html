@@ -295,12 +295,7 @@ if(window.opener && location.hash==='#convite' && location.protocol==='https:'){
  function receive(e){
   if(e.source!==source||e.origin!==location.origin||e.data?.tipo!=='areias-ficha')return;
   window.removeEventListener('message',receive);
-  for(const [key,val] of Object.entries(e.data.campos)){
-   const el=field(key);if(typeof val!=='string'||!val)continue;
-   if(el instanceof HTMLInputElement&&!el.value)el.value=val;
-   if(key==='titular.regime')for(const box of el)box.checked=box.value.toLowerCase()===val.toLowerCase()
-  }
-  puxar();saudar();access=e.data.acesso||null;if(access){$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true}window.opener=null
+  aplicarConvite(e.data);window.opener=null
  }
  window.addEventListener('message',receive);source.postMessage('areias-pronta',location.origin)
 }
@@ -308,6 +303,23 @@ const admin=location.hash.match(/^#painel-([a-f\d-]{36})$/i);
 const online=location.protocol==='https:';
 let access=null;
 $('delivery').hidden=!online||!!admin;
+// Dados do convite: campos já conhecidos do cliente e o acesso validado na página do convite.
+function aplicarConvite(dados){
+ for(const [key,val] of Object.entries(dados?.campos||{})){
+  const el=field(key);if(!el||typeof val!=='string'||!val)continue;
+  if(el instanceof HTMLInputElement&&!el.value)el.value=val;
+  if(key==='titular.regime')for(const box of el)box.checked=box.value.toLowerCase()===val.toLowerCase()
+ }
+ puxar();saudar();
+ const a=dados?.acesso;
+ access=a&&/^[\w-]{43}$/.test(a.token)&&/^\d{8}$/.test(a.codigo)?{token:a.token,codigo:a.codigo}:null;
+ if(access){$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true}
+}
+// Convite do Areias aberto na mesma aba (o link leva o código): a página do convite deixou os dados nesta aba.
+// Vale mesmo com window.opener (alguns apps abrem o link assim); o caminho antigo por postMessage continua.
+if(online&&!admin&&location.hash==='#convite'){
+ setTimeout(()=>{try{const salvo=JSON.parse(sessionStorage.getItem('areias-convite')||'null');if(salvo)aplicarConvite(salvo)}catch{}},0)
+}
 if(!online)$('notice').textContent='Versão para preenchimento e impressão. Salve em PDF antes de fechar. Para enviar, abra seu convite no Compra na Planta.';
 field('empreendimento').readOnly=field('imob').readOnly=true;
 function freeze(){
@@ -455,8 +467,10 @@ $('send').onclick=async()=>{
  if(!auth){
   try{
    const url=new URL($('link').value.trim());
-   if(url.origin!==location.origin||!/^\/convite\/?$/.test(url.pathname)||!/^#[\w-]{43}$/.test(url.hash)||!/^\d{8}$/.test($('code').value))throw Error();
-   auth={token:url.hash.slice(1),codigo:$('code').value}
+   const partes=/^#([\w-]{43})(?:\.(\d{8}))?$/.exec(url.hash);
+   if(partes?.[2]&&!$('code').value)$('code').value=partes[2];
+   if(url.origin!==location.origin||!/^\/convite\/?$/.test(url.pathname)||!partes||!/^\d{8}$/.test($('code').value))throw Error();
+   auth={token:partes[1],codigo:$('code').value}
   }catch{msg.textContent='Confira o link pessoal da venda e o código de oito dígitos.';return}
  }
  if(!$('agree').checked){msg.textContent='Confirme a autorização de envio.';return}
@@ -477,7 +491,7 @@ $('send').onclick=async()=>{
    if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
    if(result.code==='dados_incoerentes'&&Array.isArray(result.pontos)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.pontos.map(x=>x&&x.campo&&field(x.campo)?{name:x.campo,rotulo:String(x.texto||'')}:String(x?.texto||'')),'corrigir');return}
    msg.textContent=result.error||'Envio não confirmado. Confira os dados.';return}
-  access=null;$('link').value=$('code').value='';freeze();
+  access=null;$('link').value=$('code').value='';try{sessionStorage.removeItem('areias-convite')}catch{}freeze();
   msg.textContent=$('notice').textContent='Ficha recebida pela Sonho & Mar. Salve sua cópia em PDF. A proposta ainda passará por análise.';
  }catch{msg.textContent='Não foi possível confirmar o envio. Mantenha a aba aberta e tente novamente.'}
  finally{if(!$('delivery').hidden){locked.forEach(el=>el.disabled=false);$('send').disabled=false}}

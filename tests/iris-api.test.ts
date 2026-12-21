@@ -12,7 +12,8 @@ const areias = { unidade: '12', 'titular.nome': 'Paula Teste Lima', 'titular.cpf
   'titular.renda': '10.000,00', 'titular.logradouro': 'Rua Secreta', r0c1: '1', r0c2: '50.000,00' };
 let rpcs: any[] = [];
 const fake = criarFake(({ tabela, terminal }) => {
-  if (tabela === 'lancamentos') return { data: [{ id: L1, slug: 'areias', status: 'publicado', ficha: { nome: 'Residencial Areias do Sul', construtora: 'X' } }], error: null };
+  const lanc = { id: L1, slug: 'areias', status: 'publicado', ficha: { nome: 'Residencial Areias do Sul', construtora: 'X' } };
+  if (tabela === 'lancamentos') return { data: terminal === 'maybeSingle' ? lanc : [lanc], error: null };
   if (tabela === 'lancamento_unidades') return { data: [{ id: 'u1', unidade: '12', disponivel: true }], error: null };
   if (tabela === 'compra_vendas' && terminal === 'lista') return { data: [{ id: V1, unidade_rotulo: '12', cliente_nome: 'Paula Teste Lima', status: 'recebida',
     criado_em: '2026-12-20T10:00:00Z', enviada_em: '2026-12-20T12:00:00Z', areias, compra_convites: [] }], error: null };
@@ -73,8 +74,15 @@ test('gerar convite exige quem confirmou; com a confirmação, cria a venda e de
     clienteWhatsapp: '73988880001', confirmadoPor: 'gisele' });
   assert.equal(com.statusCode, 201);
   assert.equal(rpcs[0].nome, 'compra_criar_venda_com_convite');
-  assert.match(com.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
+  assert.match(com.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#[\w-]{43}\.\d{8}$/);
   assert.match(com.body.codigo, /^\d{8}$/);
+  assert.ok(com.body.link.endsWith('.' + com.body.codigo));
+  // Mensagem pronta para encaminhar: nome, empreendimento, assistente, link e código.
+  assert.match(com.body.mensagem, /^Olá, Paula! Aqui é a Gisele/);
+  assert.match(com.body.mensagem, /ficha de proposta de compra do Residencial Areias do Sul\./);
+  assert.match(com.body.mensagem, /assistente virtual/);
+  assert.ok(com.body.mensagem.includes(com.body.link));
+  assert.ok(com.body.mensagem.includes('é ' + com.body.codigo + '.'));
 });
 
 test('gerar convite funciona com a requisição real do Node, em que os cabeçalhos ficam no protótipo', async () => {

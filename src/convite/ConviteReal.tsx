@@ -1,12 +1,12 @@
-import { ehAreias } from '../impressao/areias';
-import { useEffect, useState, type ReactNode } from 'react';
+import { ehAreias, irParaAreias } from '../impressao/areias';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { MessageCircle } from 'lucide-react';
 import { Convite } from './Convite';
 import ConviteIndisponivel from './ConviteIndisponivel';
 import { FundoVitrine } from './FundoVitrine';
 import { Logo } from './ui';
-import { abrirConvite, tokenDoLink, type ResultadoAbertura } from './link';
+import { abrirConvite, lerLink, type ResultadoAbertura } from './link';
 
 function Aviso({ titulo, texto, children }: { titulo: string; texto: string; children?: ReactNode }) {
   return (
@@ -30,28 +30,44 @@ export default function ConviteReal() {
     window.addEventListener('hashchange', atualizar);
     return () => window.removeEventListener('hashchange', atualizar);
   }, []);
-  const token = tokenDoLink(hash);
-  return token ? <Verificar key={token} token={token} /> : <ConviteIndisponivel />;
+  const link = lerLink(hash);
+  return link ? <Verificar key={link.token} token={link.token} codigoDoLink={link.codigo} /> : <ConviteIndisponivel />;
 }
 
-function Verificar({ token }: { token: string }) {
+function Verificar({ token, codigoDoLink }: { token: string; codigoDoLink: string | null }) {
   const [resultado, setResultado] = useState<ResultadoAbertura | null>(null);
-  const [codigo, setCodigo] = useState('');
+  const [codigo, setCodigo] = useState(codigoDoLink || '');
   const [aguardando, setAguardando] = useState(false);
+  const [indoParaAreias, setIndoParaAreias] = useState(false);
+  const tentouDoLink = useRef(false);
+
+  const abrir = async (valor: string) => {
+    if (aguardando || valor.length !== 8) return;
+    setAguardando(true);
+    setResultado(null);
+    const resposta = await abrirConvite(token, valor);
+    const areias = resposta.tipo === 'aberto' && ehAreias(resposta.convite.empreendimento);
+    // Areias do Sul: vai direto para a ficha própria, na mesma aba, já validada.
+    if (areias && resposta.tipo === 'aberto' && !resposta.jaEnviado && irParaAreias(resposta.convite, { token, codigo: valor })) {
+      setIndoParaAreias(true);
+      return;
+    }
+    if (!areias) setCodigo('');
+    setResultado(resposta);
+    setAguardando(false);
+  };
+
+  // O código veio no link: abre sozinho, uma vez. Se não abrir, o cliente vê o campo já preenchido.
+  useEffect(() => {
+    if (codigoDoLink && !tentouDoLink.current) { tentouDoLink.current = true; void abrir(codigoDoLink); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (indoParaAreias) return <Aviso titulo="Abrindo sua ficha" texto="Só um instante, estamos preparando a proposta do Areias do Sul para você." />;
 
   if (resultado?.tipo !== 'aberto') {
     return (
-      <Aviso titulo="Abra sua ficha" texto="Digite o código de 8 dígitos informado separadamente pela equipe da Sonho & Mar.">
-        <form className="mt-6 space-y-4" onSubmit={async (evento) => {
-          evento.preventDefault();
-          if (aguardando || codigo.length !== 8) return;
-          setAguardando(true);
-          setResultado(null);
-          const resposta = await abrirConvite(token, codigo);
-          if (resposta.tipo !== 'aberto' || !ehAreias(resposta.convite.empreendimento)) setCodigo('');
-          setResultado(resposta);
-          setAguardando(false);
-        }}>
+      <Aviso titulo="Abra sua ficha" texto={codigoDoLink ? 'Confira o código de acesso e toque em Abrir minha ficha.' : 'Digite o código de 8 dígitos que a equipe da Sonho & Mar enviou para você.'}>
+        <form className="mt-6 space-y-4" onSubmit={(evento) => { evento.preventDefault(); void abrir(codigo); }}>
           <input type="text" inputMode="numeric" maxLength={8} autoComplete="off" required
             aria-label="Código de acesso" placeholder="00000000" disabled={aguardando}
             className="w-full max-w-64 rounded-xl bg-creme px-3 py-3 text-center font-mono text-2xl tracking-widest text-atlantico"

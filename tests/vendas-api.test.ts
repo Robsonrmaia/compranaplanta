@@ -89,7 +89,8 @@ test('criar venda: uma única RPC atômica, WhatsApp normalizado e só o hash do
   assert.equal(a.p_cliente_nome, 'Mariana Souza');
   assert.equal(a.p_cliente_whatsapp, '5573998167532');
   assert.equal(a.p_dias, 15);
-  const token = new URL(res.body.link).hash.slice(1);
+  const token = new URL(res.body.link).hash.slice(1).split('.')[0];
+  assert.ok(res.body.link.endsWith('.' + res.body.codigo));
   assert.match(res.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
   assert.equal(a.p_token_hash, hashConvite(token, res.body.codigo));
   assert.ok(!JSON.stringify(fake.chamadas).includes(token));
@@ -161,7 +162,8 @@ test('novo link e cancelar link usam as RPCs com trava', async () => {
   assert.equal(fake.chamadas[0].rpc, 'compra_criar_convite');
   assert.equal(fake.chamadas[0].args[0].p_dias, 7);
   assert.match(res.body.codigo, /^[0-9]{8}$/);
-  assert.equal(fake.chamadas[0].args[0].p_token_hash, hashConvite(new URL(res.body.link).hash.slice(1), res.body.codigo));
+  assert.equal(fake.chamadas[0].args[0].p_token_hash, hashConvite(new URL(res.body.link).hash.slice(1).split('.')[0], res.body.codigo));
+  assert.ok(res.body.link.endsWith('.' + res.body.codigo));
   res = fakeRes();
   await handler(post({ action: 'cancelar_link', vendaId: V1 }), res);
   assert.equal(res.statusCode, 200);

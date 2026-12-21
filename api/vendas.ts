@@ -149,7 +149,7 @@ export async function criar(req: any, res: any) {
   // O link só existe nesta resposta: o banco guarda apenas o HMAC do par.
   return res.status(201).json({
     success: true, vendaId: linha.venda_id, reaproveitada: false, clienteWhatsapp: whatsapp, aviso,
-    link: linkConvite(origem, token), codigo, linkAtivo: true, expiraEm: linha.expira_em || null,
+    link: linkConvite(origem, token, codigo), codigo, linkAtivo: true, expiraEm: linha.expira_em || null,
   });
 }
 
@@ -186,7 +186,7 @@ async function gerarNovoLink(req: any, res: any) {
   const codigo = gerarCodigo();
   const { data, error } = await getServerSupabase().rpc('compra_criar_convite', { p_venda_id: b.vendaId, p_token_hash: hashConvite(token, codigo), p_dias: validadeDias(b.validadeDias) });
   if (error) return responderErroRpc(res, error, 'vendas novo link', 'Venda não encontrada.');
-  return res.status(200).json({ success: true, vendaId: b.vendaId, link: linkConvite(origem, token), codigo, expiraEm: linhaDe(data)?.expira_em || null });
+  return res.status(200).json({ success: true, vendaId: b.vendaId, link: linkConvite(origem, token, codigo), codigo, expiraEm: linhaDe(data)?.expira_em || null });
 }
 
 /** Cancelar link: mesma trava da venda que a criação e a renovação usam. */
