@@ -93,6 +93,7 @@ main,#tools,#proof::backdrop{display:none!important}
 #folhaCampos input::placeholder{color:#7f99a3;font-size:10px}
 #folhaCampos .fx{position:absolute;display:block;width:14px;height:14px;margin:0;padding:0;cursor:pointer;background:none;border-radius:0}
 #folhaCampos .fx:hover{background:#dceff3}
+#folhaCampos .notaEquipe{position:absolute;margin:0;padding:10px 14px;border-radius:8px;background:#f6f1e7f2;border:1px solid #c9a96e;color:#1d3a4f;font:600 15px/1.35 Arial,Helvetica,sans-serif;text-align:center}
 #folhaCampos .fx input{inset:0;width:14px;height:14px;opacity:0;cursor:pointer}
 #folhaCampos .fx b{display:none;position:absolute;inset:0;font:bold 12px/14px Arial,sans-serif;text-align:center;color:#0a1a29;pointer-events:none}
 #folhaCampos .fx input:checked+b{display:block}
@@ -691,7 +692,9 @@ function camposFolha(){
  [['Dia 05',230.5],['Dia 10',298.5],['Dia 15',366],['Dia 20',434],['Dia 25',501.5]].forEach(([v,x])=>caixa('dia',v,x,1158.5));
  t('local',225,1256,164,{fonte:12});
  c.push({tipo:'dia',name:'data',x:407,y:1256,w:28},{tipo:'mes',name:'data',x:464,y:1256,w:105},{tipo:'ano',name:'data',x:602,y:1256,w:41});
- return c
+ // Envio pelo cliente: a parte 04 é da equipe. Sai da folha e dá lugar a um aviso.
+ if(!clienteEnvia)return c;
+ return [...c.filter(x=>!/^(?:r\d+c\d|sum|obs|dia)$/.test(x.name)),{tipo:'nota',x:120,y:930,w:720}]
 }
 const MESES='janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro'.split(' ');
 var folha={on:false,pronta:false,itens:[],el:$('folhaCampos')};
@@ -712,7 +715,8 @@ function montarFolha(){
   const s='left:'+c.x+'px;width:'+(c.w||0)+'px;'+(baixa?'height:15px;line-height:15px;':'');
   const fonte='font-size:'+(c.fonte||13)+'px;';
   const rotulo=n=>' aria-label="'+n.replace(/"/g,'')+'"';
-  if(c.tipo==='caixa')html.push('<label class="fx" style="left:'+(c.x-7)+'px;top:'+(c.y-7)+'px"'+rotulo(c.value)+'><input type="checkbox" data-i="'+i+'"><b aria-hidden="true">X</b></label>');
+  if(c.tipo==='nota')html.push('<p class="notaEquipe" style="left:'+c.x+'px;top:'+c.y+'px;width:'+c.w+'px">Os valores e as condições de pagamento serão preenchidos pela equipe da Sonho &amp; Mar e seguirão com a proposta para a sua assinatura.</p>');
+  else if(c.tipo==='caixa')html.push('<label class="fx" style="left:'+(c.x-7)+'px;top:'+(c.y-7)+'px"'+rotulo(c.value)+'><input type="checkbox" data-i="'+i+'"><b aria-hidden="true">X</b></label>');
   else if(c.tipo==='saida')html.push('<output data-i="'+i+'" style="'+s+'top:'+topo+'px;'+fonte+'"></output>');
   else if(c.tipo==='obs')html.push('<textarea data-i="'+i+'" maxlength="1000" style="'+s+'top:'+c.y+'px;height:'+c.h+'px"'+rotulo('Observações sobre a proposta')+'></textarea>');
   else if(c.tipo==='mes')html.push('<select data-i="'+i+'" style="'+s+'top:'+(c.y-15)+'px;'+fonte+'"'+rotulo('Mês da proposta')+'><option value=""></option>'+MESES.map((m,j)=>'<option value="'+String(j+1).padStart(2,'0')+'">'+m+'</option>').join('')+'</select>');
