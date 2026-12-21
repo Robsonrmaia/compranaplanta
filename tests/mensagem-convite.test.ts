@@ -10,7 +10,8 @@ test('mensagem do Areias: nome, empreendimento, unidade, validade, assistente, l
   assert.match(m, /ficha de proposta de compra do Residencial Areias do Sul, unidade 004\./);
   assert.match(m, /assistente virtual/);
   assert.match(m, /quando a construtora exigir, devolvemos para a sua assinatura digital/);
-  assert.match(m, /Sua ficha \(válida até 27\/12\):\n/);
+  assert.match(m, /Sua ficha:\n/);
+  assert.doesNotMatch(m, /válid|27\/12/);
   assert.ok(m.includes('\n' + base.link + '\n'));
   assert.match(m, /é 01234567\./);
   assert.match(m, /Gisele Carneiro\nSonho & Mar Imóveis$/);
