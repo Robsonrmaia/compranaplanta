@@ -129,9 +129,10 @@ test('modo conversa devolve mensagem e só campos válidos da lista', async () =
   assert.equal(res.body.resposta, 'Obrigado, Mariana! Agora me diga sua data de nascimento.');
   assert.deepEqual(res.body.campos, {
     'titular.nome': 'Mariana Teste', 'titular.cpf': '12345678901', 'titular.nascimento': '1985-03-05',
-    'titular.regime': 'Comunhão parcial de bens', 'titular.cep': '45654-000', 'r0c2': '1.500,00', 'r5c1': '10', 'hora': 'Manhã|Tarde',
+    'titular.regime': 'Comunhão parcial de bens', 'titular.cep': '45654-000', 'hora': 'Manhã|Tarde',
   });
-  assert.deepEqual(res.body.recusados.sort(), ['dia', 'empreendimento', 'r0c1', 'titular.email', 'titular.senha']);
+  // Parcelas, dia de vencimento e observações são da equipe: o assistente não preenche.
+  assert.deepEqual(res.body.recusados.sort(), ['dia', 'empreendimento', 'r0c1', 'r0c2', 'r5c1', 'titular.email', 'titular.senha']);
   const corpo = JSON.parse(chamadas[0].init.body);
   assert.deepEqual(corpo.response_format, { type: 'json_object' });
   assert.deepEqual(corpo.provider, { data_collection: 'deny' });
@@ -200,7 +201,8 @@ test('conferência antes do envio: só com aceite; resumo protegido; avisos só 
   const res = await pedir({ modo: 'conferir', consentimento: 'sim', resumo });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.ok, false);
-  assert.deepEqual(res.body.avisos, [{ campo: 'r5c4', texto: 'O vencimento da mensal cai no dia 15, mas o dia escolhido é 10.' }, { campo: null, texto: 'Campo inventado.' }]);
+  // Campos da parte 04 não estão na tela do cliente: o aviso fica sem campo para destacar.
+  assert.deepEqual(res.body.avisos, [{ campo: null, texto: 'O vencimento da mensal cai no dia 15, mas o dia escolhido é 10.' }, { campo: null, texto: 'Campo inventado.' }]);
   const corpo = JSON.parse(chamadas[0].init.body);
   assert.deepEqual(corpo.response_format, { type: 'json_object' });
   assert.ok(!chamadas[0].init.body.includes('joao@x.com') && !chamadas[0].init.body.includes('98888-0001'));

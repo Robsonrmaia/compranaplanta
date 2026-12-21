@@ -302,7 +302,15 @@ if(window.opener && location.hash==='#convite' && location.protocol==='https:'){
 const admin=location.hash.match(/^#painel-([a-f\d-]{36})$/i);
 const online=location.protocol==='https:';
 let access=null;
-$('delivery').hidden=!online||!!admin;
+$('delivery').hidden=!online||!!admin||location.hash==='#equipe';
+// Desde 21/12 a parte 04 (parcelas, total, observações e dia de vencimento) é da equipe: no envio pelo
+// cliente ela sai da tela e do envio (o servidor também descarta). #equipe e #painel- mostram tudo.
+const clienteEnvia=online&&!admin&&location.hash!=='#equipe';
+if(clienteEnvia){
+ const ini=[...form.querySelectorAll('h2')].find(h=>/Condições de pagamento/.test(h.textContent));
+ for(let el=ini;el;el=el.nextElementSibling){el.style.display='none';if(el.id==='due')break}
+ ini.insertAdjacentHTML('beforebegin','<p class="screen" id="valoresEquipe">Os valores e as condições de pagamento serão preenchidos pela equipe da Sonho &amp; Mar e seguirão com a proposta para a sua assinatura.</p>');
+}
 // Dados do convite: campos já conhecidos do cliente e o acesso validado na página do convite.
 function aplicarConvite(dados){
  for(const [key,val] of Object.entries(dados?.campos||{})){
@@ -364,7 +372,7 @@ function pendencias(){
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add('titular.email','1º proponente: e-mail válido');
  if(casal()&&vazioCampo('titular.regime'))add('titular.regime','1º proponente: regime de comunhão');
  if(temSegundo())for(const [c,r] of Object.entries(OBRIG_C))if(vazioCampo('conjuge.'+c))add('conjuge.'+c,'2º proponente: '+r);
- if(!lines.some((_,i)=>field('r'+i+'c2').value.trim()))add('r0c2','ao menos uma condição de pagamento');
+ if(!clienteEnvia&&!lines.some((_,i)=>field('r'+i+'c2').value.trim()))add('r0c2','ao menos uma condição de pagamento');
  return f
 }
 // Coerência: as mesmas regras de lib/server/areias-conferencia.ts. Mude as duas juntas.

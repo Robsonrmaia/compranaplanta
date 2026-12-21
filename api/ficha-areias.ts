@@ -6,6 +6,7 @@ import { codigoValido, hashConvite, hashToken, tokenComFormatoValido } from '../
 import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
 import { conferenciaAreias } from '../lib/server/areias-conferencia.js';
 import { avisarFichaRecebida } from '../lib/server/aviso-ficha.js';
+import { semValores } from '../lib/server/areias-valores.js';
 
 const pessoas = 'nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email'.split(' ');
 const campos = ['token','codigo','confirmacao','unidade','torre','gerente','corretor','hora','meio','destino','extrahora','extrameio','extradestino','obs','dia','local','data',
@@ -35,20 +36,15 @@ async function handler(req: any, res: any) {
 
   const hash = hashConvite(token, codigo);
 
-  const {token: _token, codigo: _codigo, ...ficha} = req.body;
+  // A parte 04 (valores, vencimentos e observações) é da equipe: o que vier do cliente é descartado.
+  const {token: _token, codigo: _codigo, ...recebida} = req.body;
+  const ficha = semValores(recebida) as Record<string, string>;
   if (Object.values(ficha).some(v=>typeof v !== 'string') || ficha.confirmacao !== 'sim' ||
       !ficha['titular.nome']?.trim() || !/^\d{11}$/.test((ficha['titular.cpf']||'').replace(/[.\s-]/g,'')) ||
       !/^\d{10,13}$/.test((ficha['titular.whatsapp']||'').replace(/\D/g,''))) {
     return res.status(400).json({success:false,error:'Confira nome, CPF, celular com DDD e confirmação.'});
   }
-  for (let i=0;i<12;i++) {
-    const qtd=ficha['r'+i+'c1'], valor=ficha['r'+i+'c2'];
-    if ((valor && (!/^[1-9]\d{0,3}$/.test(qtd||'') || !/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(valor))) ||
-        (!valor && (ficha['r'+i+'c4'] || Number(qtd)>1 || (qtd && i>=5 && i<=8)))) {
-      return res.status(400).json({success:false,error:'Revise as condições de pagamento.'});
-    }
-  }
-  const faltam = pendenciasAreias(ficha);
+  const faltam = pendenciasAreias(ficha, { semValores: true });
   if (faltam.length) {
     return res.status(400).json({success:false,code:'dados_incompletos',faltam,
       error:'Antes de enviar, preencha: '+faltam.slice(0,6).join(', ')+(faltam.length>6?' e mais '+(faltam.length-6)+'.':'.')});

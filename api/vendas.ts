@@ -1,3 +1,4 @@
+import { fichaCompleta } from '../lib/server/areias-valores.js';
 import { cadastroPorReferencia, complementos, limparExtras, mesmoNome } from '../lib/server/cadastros.js';
 import { origemEsperada, requireAdmin } from '../lib/server/session.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
@@ -15,10 +16,11 @@ async function listar(req: any, res: any) {
   if (fichaId !== null) {
     if (!ehUuid(fichaId)) return res.status(400).json({success:false});
     const {data,error} = await getServerSupabase().from('compra_vendas')
-      .select('proposta:dados->areias,enviada_em').eq('id', fichaId)
+      .select('proposta:dados->areias,valores:dados->valores,enviada_em').eq('id', fichaId)
       .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).maybeSingle();
     if (error || !data?.proposta) return res.status(404).json({success:false});
-    return res.status(200).json({success:true, campos:data.proposta, recebida:data.enviada_em});
+    // A parte 04 (valores) é definida pela equipe depois do envio: o painel mostra a ficha completa.
+    return res.status(200).json({success:true, campos:fichaCompleta({ areias: data.proposta, valores: data.valores }), recebida:data.enviada_em});
   }
   const lancamentoId = String(req?.query?.lancamento || new URL(req.url || '/', 'http://x').searchParams.get('lancamento') || '');
   if (!ehUuid(lancamentoId)) return res.status(400).json({ success: false, error: 'Empreendimento inválido.' });

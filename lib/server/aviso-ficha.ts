@@ -29,7 +29,7 @@ export function resumoAviso(f: Record<string, unknown>, vendaId: string | null, 
     tipo: 'ficha_recebida', empreendimento: 'Residencial Areias do Sul', vendaId, cliente: primeiroNome(f['titular.nome']),
     unidade, total, painel,
     texto: ['📄 Ficha recebida: Areias do Sul', primeiroNome(f['titular.nome']) + (unidade ? ' · ' + unidade : '') + ' · ' + casal,
-      total && 'Total da proposta: ' + total, painel && 'Conferir no painel: ' + painel].filter(Boolean).join('\n'),
+      total ? 'Total da proposta: ' + total : 'Valores: defina com a Íris antes de mandar para assinatura', painel && 'Conferir no painel: ' + painel].filter(Boolean).join('\n'),
   };
 }
 

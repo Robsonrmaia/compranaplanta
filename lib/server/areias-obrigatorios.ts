@@ -23,13 +23,14 @@ export const temSegundo = (f: Record<string, unknown>) =>
   casalAreias(f['titular.estado']) || ['nome', 'cpf', 'rg', 'nascimento', 'whatsapp', 'email'].some(c => !vazio(f['conjuge.' + c]));
 
 /** Lista, em português, o que falta para a proposta poder ser enviada. Vazia = pode enviar. */
-export function pendenciasAreias(f: Record<string, unknown>): string[] {
+export function pendenciasAreias(f: Record<string, unknown>, opcoes: { semValores?: boolean } = {}): string[] {
   const faltam: string[] = [];
   if (vazio(f.unidade)) faltam.push('unidade');
   for (const c of OBRIGATORIOS_TITULAR) if (vazio(f['titular.' + c])) faltam.push('1º proponente: ' + ROTULOS[c]);
   if (!vazio(f['titular.email']) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f['titular.email']).trim())) faltam.push('1º proponente: e-mail válido');
   if (casalAreias(f['titular.estado']) && vazio(f['titular.regime'])) faltam.push('1º proponente: ' + ROTULOS.regime);
   if (temSegundo(f)) for (const c of OBRIGATORIOS_CONJUGE) if (vazio(f['conjuge.' + c])) faltam.push('2º proponente: ' + ROTULOS[c]);
-  if (!Array.from({ length: 12 }, (_, i) => f['r' + i + 'c2']).some(v => !vazio(v))) faltam.push('ao menos uma condição de pagamento');
+  // O cliente envia sem valores (opção semValores); a equipe define a parte 04 antes da assinatura.
+  if (!opcoes.semValores && !Array.from({ length: 12 }, (_, i) => f['r' + i + 'c2']).some(v => !vazio(v))) faltam.push('condições de pagamento (a equipe define pela Íris)');
   return faltam;
 }
