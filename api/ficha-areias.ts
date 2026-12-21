@@ -4,6 +4,7 @@ import { logErro } from '../lib/server/log.js';
 import { chaveIp, obterLimiteStore, REGRAS_CONVITE } from '../lib/server/limite.js';
 import { codigoValido, hashConvite, hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
 import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
+import { conferenciaAreias } from '../lib/server/areias-conferencia.js';
 import { avisarFichaRecebida } from '../lib/server/aviso-ficha.js';
 
 const pessoas = 'nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email'.split(' ');
@@ -51,6 +52,11 @@ async function handler(req: any, res: any) {
   if (faltam.length) {
     return res.status(400).json({success:false,code:'dados_incompletos',faltam,
       error:'Antes de enviar, preencha: '+faltam.slice(0,6).join(', ')+(faltam.length>6?' e mais '+(faltam.length-6)+'.':'.')});
+  }
+  const pontos = conferenciaAreias(ficha);
+  if (pontos.length) {
+    return res.status(400).json({success:false,code:'dados_incoerentes',pontos,
+      error:'Antes de enviar, corrija: '+pontos.slice(0,4).map(x=>x.texto).join('; ')+(pontos.length>4?' e mais '+(pontos.length-4)+'.':'.')});
   }
   const {data,error}=await getServerSupabase().rpc('compra_receber_areias',{p_hash:hash,p_ficha:ficha});
   if(error) return res.status(503).json({success:false,error:'Não foi possível confirmar o recebimento. Tente novamente.'});

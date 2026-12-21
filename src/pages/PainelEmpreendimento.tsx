@@ -1,5 +1,6 @@
 import { ehAreias } from '../impressao/areias';
 import { BuscaCadastro, Assinatura, FONTES } from './CadastroCompra';
+import { EnvioAssinatura, type SituacaoAssinatura } from './EnvioAssinatura';
 
 // Cadastro anterior escolhido na busca. O painel guarda só a referência: CPF, RG, endereço e cônjuge
 // ficam no servidor e só entram na venda com a autorização marcada.
@@ -16,7 +17,7 @@ type Convite = { situacao: 'aberto' | 'expirado' | 'cancelado' | 'sem_link'; exp
 type Venda = {
   email?: string;
   id: string; unidadeId: string | null; unidade: string | null; clienteNome: string; clienteWhatsapp: string | null;
-  status: string; criadoEm: string; enviadaEm: string | null; convite: Convite;
+  status: string; criadoEm: string; enviadaEm: string | null; convite: Convite; assinatura?: SituacaoAssinatura;
 };
 type Resposta = { tabelasPendentes: boolean; unidades: Unidade[]; vendas: Venda[] };
 type LinkNovo = { codigo: string; vendaId: string; link: string; expiraEm: string | null; clienteNome: string; whatsapp: string | null };
@@ -340,7 +341,9 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
                         )}
                       </div>
                     )}
-                    {!encerrada && <Assinatura venda={v} />}
+                    {!encerrada && ehAreias(empreendimento.nome) && v.enviadaEm
+                      ? <EnvioAssinatura vendaId={v.id} assinatura={v.assinatura ?? null} aoMudar={carregar} aoFalhar={falha} />
+                      : !encerrada && <Assinatura venda={v} />}
                   </li>
                 );
               })}

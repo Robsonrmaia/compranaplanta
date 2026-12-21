@@ -89,3 +89,12 @@ test('texto do aviso: unidade, 2º proponente e link do painel', () => {
   assert.match(r.texto, /Paula · torre B, unidade 12 · com 2º proponente/);
   assert.match(r.texto, /Total da proposta: R\$ 600\.000,00/);
 });
+
+test('dado incoerente: 400 com os pontos, sem gravar e sem avisar', async () => {
+  const res = await enviar({ ...completa, 'titular.cpf': '52998224700', 'titular.regime': 'Comunhão parcial de bens' });
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'dados_incoerentes');
+  assert.deepEqual(res.body.pontos.map((p: any) => p.campo), ['titular.cpf', 'titular.regime']);
+  assert.equal(rpcs.length, 0);
+  assert.equal(avisos.length, 0);
+});

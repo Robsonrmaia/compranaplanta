@@ -5,6 +5,7 @@ import { rota, somenteCampos } from '../lib/server/http.js';
 import { logErro, type Contexto } from '../lib/server/log.js';
 import { gerarToken, gerarCodigo, hashConvite, linkConvite, situacaoConvite, validadeDias } from '../lib/server/convites.js';
 import { ehUuid, nomeCliente, rotuloUnidade, tabelasPendentes, whatsappBr } from '../lib/server/vendas.js';
+import { aprovarAssinatura, liberarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 
 const PENDENTE = { success: false, code: 'tabelas_pendentes', error: 'As tabelas de vendas ainda não foram criadas no banco.' };
 
@@ -36,7 +37,7 @@ async function listar(req: any, res: any) {
 
   const { data: vendas, error } = await supabase
     .from('compra_vendas')
-    .select('id, unidade_id, unidade_rotulo, cliente_nome, cliente_whatsapp, status, criado_em, enviada_em, inicio:dados->inicio->>email, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)')
+    .select('id, unidade_id, unidade_rotulo, cliente_nome, cliente_whatsapp, status, criado_em, enviada_em, inicio:dados->inicio->>email, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)')
     .eq('lancamento_id', lancamentoId)
     .order('criado_em', { ascending: false })
     .limit(200);
@@ -55,6 +56,7 @@ async function listar(req: any, res: any) {
     vendas: (vendas || []).map((v: any) => ({
       id: v.id, unidadeId: v.unidade_id, unidade: v.unidade_rotulo, clienteNome: v.cliente_nome, clienteWhatsapp: v.cliente_whatsapp,
       email: complementos({ email: v.inicio }).email, status: v.status, criadoEm: v.criado_em, enviadaEm: v.enviada_em, convite: situacaoConvite(v.compra_convites),
+      assinatura: situacaoAssinatura(v.assinatura),
     })),
   });
 }
@@ -76,6 +78,7 @@ const linhaDe = (data: any) => (Array.isArray(data) ? data[0] : data);
 const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias', 'email', 'profissao', 'nacionalidade', 'preencherFicha', 'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado'] as const;
 const CAMPOS_LINK = ['action', 'vendaId', 'validadeDias'] as const;
 const CAMPOS_CANCELAR = ['action', 'vendaId'] as const;
+const CAMPOS_ASSINATURA = ['action', 'vendaId'] as const;
 const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as const;
 
 /**
@@ -196,6 +199,25 @@ async function cancelarLink(req: any, res: any) {
   return res.status(200).json({ success: true, cancelados: Number(data) || 0 });
 }
 
+/** Prévia (quem assina e o que impede) e aprovação do envio da proposta ao ClickSign. */
+async function assinatura(req: any, res: any, acao: string) {
+  const b = req.body || {};
+  if (!somenteCampos(b, CAMPOS_ASSINATURA)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
+  if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+  try {
+    if (acao === 'previa_assinatura') {
+      const p = await previaAssinatura(b.vendaId);
+      if (!p.encontrada) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
+      return res.status(200).json({ success: true, ...p });
+    }
+    const r = acao === 'liberar_assinatura' ? await liberarAssinatura(b.vendaId) : await aprovarAssinatura(b.vendaId, 'painel', req);
+    return res.status(r.status).json(r.corpo);
+  } catch (e) {
+    const diagnostico = logErro('assinatura aprovar', e);
+    return res.status(502).json({ success: false, error: 'Não foi possível concluir agora. Nada foi enviado ao cliente.', diagnostico });
+  }
+}
+
 async function handler(req: any, res: any) {
   if (!requireAdmin(req, res)) return;
   if (String(req.method).toUpperCase() === 'GET') return listar(req, res);
@@ -204,11 +226,12 @@ async function handler(req: any, res: any) {
   if (acao === 'novo_link') return gerarNovoLink(req, res);
   if (acao === 'cancelar_link') return cancelarLink(req, res);
   if (acao === 'consultar_envio') return consultarEnvio(req, res);
+  if (acao === 'previa_assinatura' || acao === 'aprovar_assinatura' || acao === 'liberar_assinatura') return assinatura(req, res, acao);
   return res.status(400).json({ success: false, error: 'Ação inválida.' });
 }
 
 export default rota(handler, {
   metodos: ['GET', 'POST'],
   limiteBytes: 2 * 1024,
-  campos: [...new Set([...CAMPOS_CRIAR, ...CAMPOS_LINK, ...CAMPOS_CANCELAR, ...CAMPOS_CONSULTAR])],
+  campos: [...new Set([...CAMPOS_CRIAR, ...CAMPOS_LINK, ...CAMPOS_CANCELAR, ...CAMPOS_CONSULTAR, ...CAMPOS_ASSINATURA])],
 });

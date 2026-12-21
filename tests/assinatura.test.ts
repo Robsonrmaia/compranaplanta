@@ -1,0 +1,183 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeReq, fakeRes } from './helpers.js';
+import { criarFake } from './fake-supabase.js';
+import { definirLimiteStoreParaTestes } from '../lib/server/limite.js';
+
+const V1 = '44444444-4444-4444-4444-444444444444';
+const DOC = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const TOKEN = 'assinatura-' + 'z'.repeat(40);
+const IRIS = 'iris-' + 'x'.repeat(40);
+const ficha: Record<string, string> = {
+  confirmacao: 'sim', unidade: '12', 'titular.nome': 'Paula Teste Lima', 'titular.estado': 'Casada', 'titular.regime': 'Comunhão parcial de bens',
+  'titular.nacionalidade': 'Brasileira', 'titular.nascimento': '1985-03-05', 'titular.rg': '123', 'titular.orgaoEmissor': 'SSP/BA',
+  'titular.cpf': '52998224725', 'titular.profissao': 'Médica', 'titular.renda': '10.000,00', 'titular.logradouro': 'Rua A', 'titular.numero': '1',
+  'titular.bairro': 'Pontal', 'titular.cep': '45654-000', 'titular.cidade': 'Ilhéus/BA', 'titular.whatsapp': '5573988880001', 'titular.email': 'Paula@Example.com',
+  'conjuge.nome': 'Carlos Teste', 'conjuge.nascimento': '1980-01-01', 'conjuge.rg': '456', 'conjuge.orgaoEmissor': 'SSP/BA', 'conjuge.cpf': '11144477735',
+  'conjuge.profissao': 'Engenheiro', 'conjuge.whatsapp': '73988880002', 'conjuge.email': 'carlos@example.com',
+  r0c1: '1', r0c2: '50.000,00', data: '2026-12-20',
+};
+
+// Banco falso com uma venda: o update só vale se todos os eq() baterem (como a reserva otimista).
+let linha: any; let relogio = 0;
+const novaLinha = (extra: any = {}) => ({ id: V1, status: 'enviada', atualizado_em: 't0', enviada_em: '2026-12-20T12:00:00Z', unidade_rotulo: '12',
+  eliminacao_iniciada_em: null, dados_removidos_em: null, dados: { areias: { ...ficha } }, ...extra });
+const fake = criarFake(({ tabela, ops }) => {
+  if (tabela !== 'compra_vendas') return { data: null, error: { message: 'inesperado' } };
+  const bate = !!linha && ops.filter(o => o.op === 'eq').every(o => linha[o.args[0]] === o.args[1])
+    && ops.filter(o => o.op === 'is').every(o => linha[o.args[0]] === o.args[1]);
+  const upd = ops.find(o => o.op === 'update');
+  if (upd) {
+    if (!bate) return { data: null, error: null };
+    Object.assign(linha, structuredClone(upd.args[0]), { atualizado_em: 't' + (++relogio) });
+    return { data: { id: V1 }, error: null };
+  }
+  return { data: bate ? structuredClone(linha) : null, error: null };
+}, () => ({ data: null, error: null }));
+const mod = await import('../lib/server/supabase.js');
+(mod as any).__definirParaTestes(fake);
+const lib = await import('../lib/server/assinatura.js');
+const { default: retorno } = await import('../api/assinatura.js');
+const { default: iris } = await import('../api/iris.js');
+
+let envios: any[] = []; let respostaN8n = { ok: true, status: 200 };
+const fetchOriginal = globalThis.fetch;
+beforeEach(() => {
+  linha = novaLinha(); envios = []; respostaN8n = { ok: true, status: 200 };
+  process.env.COMPRA_ASSINATURA_URL = 'https://n8n.exemplo.test/webhook/compra-proposta-clicksign-v1';
+  process.env.COMPRA_ASSINATURA_TOKEN = TOKEN; process.env.COMPRA_IRIS_TOKEN = IRIS;
+  definirLimiteStoreParaTestes({ async consumir() { return { permitido: true, tentativas: 1, retryAfter: 0 }; }, async zerar() {} });
+  globalThis.fetch = (async (url: string, init: any) => { envios.push({ url, init, corpo: JSON.parse(init.body) }); return respostaN8n; }) as any;
+});
+afterEach(() => { globalThis.fetch = fetchOriginal; });
+const req = () => fakeReq({ body: {} });
+const voltar = async (body: any, chave = TOKEN) => {
+  const res = fakeRes();
+  await retorno(fakeReq({ body, headers: { 'x-compra-assinatura': chave } }), res);
+  return res;
+};
+
+test('prévia: quem assina, sem CPF, e o que impede', async () => {
+  const p: any = await lib.previaAssinatura(V1);
+  assert.equal(p.podeEnviar, true);
+  assert.deepEqual(p.signatarios.map((s: any) => [s.nome, s.papel, s.celular]), [['Paula Teste Lima', '1º proponente', 'Final 0001'], ['Carlos Teste', '2º proponente', 'Final 0002']]);
+  assert.ok(!JSON.stringify(p).includes('52998224725') && !JSON.stringify(p).includes('529.982'));
+  linha = novaLinha({ dados: { areias: { ...ficha, 'conjuge.email': '' } } });
+  const q: any = await lib.previaAssinatura(V1);
+  assert.equal(q.podeEnviar, false);
+  assert.deepEqual(q.problemas, ['Falta 2º proponente: e-mail']);
+});
+
+test('sem configuração: não reserva nem envia', async () => {
+  delete process.env.COMPRA_ASSINATURA_URL;
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 503);
+  assert.equal(linha.status, 'enviada');
+  assert.equal(envios.length, 0);
+});
+
+test('aprovação: reserva, gera o PDF no servidor e chama o n8n uma vez só', async () => {
+  const r = await lib.aprovarAssinatura(V1, 'gisele', req());
+  assert.equal(r.status, 202);
+  assert.equal(linha.status, 'em_analise');
+  assert.equal(linha.dados.assinatura.estado, 'enviando');
+  assert.equal(linha.dados.assinatura.aprovadaPor, 'gisele');
+  assert.ok(linha.dados.areias, 'a ficha continua gravada');
+  assert.equal(envios.length, 1);
+  const e = envios[0];
+  assert.equal(e.init.headers['X-Compra-Assinatura'], TOKEN);
+  assert.equal(e.corpo.retorno, 'https://compranaplanta.vercel.app/api/assinatura');
+  assert.equal(e.corpo.tentativa, linha.dados.assinatura.tentativa);
+  assert.ok(Buffer.from(e.corpo.documento.base64, 'base64').toString('latin1').startsWith('%PDF'));
+  assert.deepEqual(e.corpo.signatarios.map((s: any) => [s.cpf, s.celular, s.email]),
+    [['529.982.247-25', '73988880001', 'paula@example.com'], ['111.444.777-35', '73988880002', 'carlos@example.com']]);
+  const de_novo = await lib.aprovarAssinatura(V1, 'gisele', req());
+  assert.equal(de_novo.status, 409);
+  assert.equal(envios.length, 1);
+});
+
+test('n8n recusa: marca falha sem documento e deixa aprovar de novo, com nova tentativa', async () => {
+  respostaN8n = { ok: false, status: 500 };
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 502);
+  assert.equal(linha.dados.assinatura.estado, 'falhou');
+  const primeira = linha.dados.assinatura.tentativa;
+  respostaN8n = { ok: true, status: 200 };
+  assert.equal((await lib.aprovarAssinatura(V1, 'painel', req())).status, 202);
+  assert.notEqual(linha.dados.assinatura.tentativa, primeira);
+  // o retorno da tentativa antiga não vale mais
+  assert.equal((await voltar({ vendaId: V1, tentativa: primeira, etapa: 'iniciada' })).statusCode, 409);
+});
+
+test('retornos do n8n: chave, ordem e documento', async () => {
+  await lib.aprovarAssinatura(V1, 'painel', req());
+  const t = linha.dados.assinatura.tentativa;
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' }, 'errada-' + 'y'.repeat(40))).statusCode, 401);
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'enviada' })).statusCode, 409, 'fora de ordem');
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' })).body.seguir, true);
+  const repetida = await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' });
+  assert.deepEqual([repetida.statusCode, repetida.body.seguir], [409, false], 'a segunda confirmação de início nunca autoriza outro documento');
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'documento', documento: DOC })).statusCode, 200);
+  assert.equal(linha.dados.assinatura.documento, DOC);
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'enviada' })).statusCode, 200);
+  assert.equal(linha.dados.assinatura.estado, 'enviada');
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 409);
+  assert.match(String(r.corpo.error), /já foi enviada/);
+});
+
+test('falha depois de criar o documento: não libera novo envio', async () => {
+  await lib.aprovarAssinatura(V1, 'painel', req());
+  const t = linha.dados.assinatura.tentativa;
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' });
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'falhou', erro: 'CLICKSIGN', documento: DOC });
+  assert.equal(linha.dados.assinatura.documento, DOC);
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 409);
+  assert.match(String(r.corpo.error), /Confira no ClickSign/);
+});
+
+test('sem retorno em 10 minutos: o início atrasado é recusado e a Gisele pode aprovar de novo', async () => {
+  await lib.aprovarAssinatura(V1, 'painel', req());
+  const t = linha.dados.assinatura.tentativa;
+  linha.dados.assinatura.atualizadaEm = new Date(Date.now() - 11 * 60 * 1000).toISOString();
+  assert.equal(lib.situacaoAssinatura(linha.dados.assinatura)?.parada, true);
+  assert.equal((await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' })).body.motivo, 'expirada');
+  assert.equal((await lib.aprovarAssinatura(V1, 'painel', req())).status, 202);
+});
+
+test('Íris: prévia livre, aprovação só com a confirmação da Gisele ou do Robson', async () => {
+  const chamar = async (body: any) => { const res = fakeRes(); await iris(fakeReq({ body, headers: { authorization: 'Bearer ' + IRIS } }), res); return res; };
+  const p = await chamar({ action: 'previa_assinatura', vendaId: V1 });
+  assert.equal(p.statusCode, 200);
+  assert.equal(p.body.podeEnviar, true);
+  assert.match(p.body.painel, /#painel-/);
+  assert.equal((await chamar({ action: 'aprovar_assinatura', vendaId: V1 })).statusCode, 400);
+  assert.equal(envios.length, 0);
+  const ok = await chamar({ action: 'aprovar_assinatura', vendaId: V1, confirmadoPor: 'gisele' });
+  assert.equal(ok.statusCode, 202);
+  assert.equal(linha.dados.assinatura.aprovadaPor, 'gisele');
+  assert.equal(envios[0].corpo.retorno, 'https://compranaplanta.vercel.app/api/assinatura');
+});
+
+test('falha sem a chave do documento depois de começar: só libera com a conferência no ClickSign', async () => {
+  await lib.aprovarAssinatura(V1, 'painel', req());
+  const t = linha.dados.assinatura.tentativa;
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'iniciada' });
+  await voltar({ vendaId: V1, tentativa: t, etapa: 'falhou', erro: 'CLICKSIGN' });
+  assert.equal(linha.dados.assinatura.falhouEm, 'iniciada');
+  assert.equal(lib.situacaoAssinatura(linha.dados.assinatura)?.conferir, true);
+  const r = await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.equal(r.status, 409);
+  assert.equal(envios.length, 1);
+  assert.equal((await lib.liberarAssinatura(V1)).status, 200);
+  assert.equal(lib.situacaoAssinatura(linha.dados.assinatura)?.liberada, true);
+  assert.equal((await lib.aprovarAssinatura(V1, 'painel', req())).status, 202);
+  assert.equal(envios.length, 2);
+  assert.equal(linha.dados.assinatura.liberadaEm, undefined, 'a nova tentativa começa limpa');
+  // enviada não se libera
+  const t2 = linha.dados.assinatura.tentativa;
+  await voltar({ vendaId: V1, tentativa: t2, etapa: 'iniciada' });
+  await voltar({ vendaId: V1, tentativa: t2, etapa: 'enviada' });
+  assert.equal((await lib.liberarAssinatura(V1)).status, 409);
+});

@@ -1,0 +1,631 @@
+{
+ "name": "Compra na Planta — Proposta aprovada → ClickSign + WhatsApp v1",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "compra-proposta-clicksign-v1",
+    "authentication": "headerAuth",
+    "responseMode": "onReceived",
+    "options": {}
+   },
+   "name": "Proposta aprovada (privado)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const b=$input.first().json.body||{};\nconst uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nif(b.tipo!=='proposta_areias'||!uuid.test(b.vendaId||'')||!uuid.test(b.tentativa||''))throw new Error('Pedido inválido.');\nif(!/^https:\\/\\/[^/]+\\/api\\/assinatura$/.test(b.retorno||''))throw new Error('Retorno inválido.');\nif(typeof b.documento?.base64!=='string'||b.documento.base64.length<1000)throw new Error('PDF ausente.');\nconst s=Array.isArray(b.signatarios)?b.signatarios:[];\nif(s.length<1||s.length>2||s.some(x=>!x.nome||!/^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$/.test(x.cpf||'')||!/^\\d{10,11}$/.test(x.celular||'')||!/@/.test(x.email||'')))throw new Error('Signatários inválidos.');\nreturn [{json:{ok:true}}];"
+   },
+   "name": "Validar pedido",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Proposta aprovada (privado)').first().json.body.retorno }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({vendaId:$('Proposta aprovada (privado)').first().json.body.vendaId,tentativa:$('Proposta aprovada (privado)').first().json.body.tentativa,etapa:'iniciada'}) }}"
+   },
+   "name": "Confirmar início com o app",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const b=$('Proposta aprovada (privado)').first().json.body;\nreturn [{json:{documentRequest:{document:{path:b.documento.caminho,content_base64:'data:application/pdf;base64,'+b.documento.base64,deadline_at:new Date(Date.now()+(b.documento.prazoDias||7)*86400000).toISOString(),auto_close:true,locale:'pt-BR',sequence_enabled:false}}}}];"
+   },
+   "name": "Preparar documento",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://app.clicksign.com/api/v1/documents",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ $json.documentRequest }}"
+   },
+   "name": "Criar documento",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    880,
+    0
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Proposta aprovada (privado)').first().json.body.retorno }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({vendaId:$('Proposta aprovada (privado)').first().json.body.vendaId,tentativa:$('Proposta aprovada (privado)').first().json.body.tentativa,etapa:'documento',documento:$('Criar documento').first().json.document.key}) }}"
+   },
+   "name": "Avisar documento criado",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    0
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "return $('Proposta aprovada (privado)').first().json.body.signatarios.map(o=>({json:{signerRequest:{signer:{name:o.nome,email:o.email,documentation:o.cpf,has_documentation:true,birthday:o.nascimento,phone_number:o.celular,auths:['whatsapp'],communicate_by:'whatsapp'}}}}));"
+   },
+   "name": "Preparar signatários",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "batchSize": 1,
+    "options": {}
+   },
+   "name": "Um signatário",
+   "type": "n8n-nodes-base.splitInBatches",
+   "typeVersion": 3,
+   "position": [
+    1540,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://app.clicksign.com/api/v1/signers",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ $json.signerRequest }}"
+   },
+   "name": "Cadastrar signatário",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1760,
+    120
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "source": "database",
+    "workflowId": {
+     "__rl": true,
+     "value": "IEAkBBIjhaHeZjFa",
+     "mode": "id"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "documentKey": "={{ $('Criar documento').first().json.document.key }}",
+      "signerKey": "={{ $json.signer.key }}",
+      "signAs": "party",
+      "message": "={{ $('Proposta aprovada (privado)').first().json.body.mensagem }}"
+     },
+     "matchingColumns": [],
+     "schema": [],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": true
+    },
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "name": "Vincular com reconciliação",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "position": [
+    1980,
+    120
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "method": "GET",
+    "url": "={{ 'https://app.clicksign.com/api/v1/documents/'+$('Criar documento').first().json.document.key }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth"
+   },
+   "name": "Consultar documento",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1760,
+    -120
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const d=$input.first().json.document;const b=$('Proposta aprovada (privado)').first().json.body;\nif(!d?.key||d.signers?.length!==b.signatarios.length)throw new Error('Assinaturas incompletas.');\nreturn d.signers.map(s=>{if(!s.request_signature_key)throw new Error('Chave de assinatura ausente.');return {json:{requestSignatureKey:s.request_signature_key}}});"
+   },
+   "name": "Preparar avisos",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    -120
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "batchSize": 1,
+    "options": {}
+   },
+   "name": "Um aviso",
+   "type": "n8n-nodes-base.splitInBatches",
+   "typeVersion": 3,
+   "position": [
+    2200,
+    -120
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://app.clicksign.com/api/v1/notify_by_whatsapp",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpQueryAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({request_signature_key:$json.requestSignatureKey}) }}"
+   },
+   "name": "Solicitar assinatura pelo WhatsApp",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2420,
+    0
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Proposta aprovada (privado)').first().json.body.retorno }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({vendaId:$('Proposta aprovada (privado)').first().json.body.vendaId,tentativa:$('Proposta aprovada (privado)').first().json.body.tentativa,etapa:'enviada'}) }}"
+   },
+   "name": "Avisar envio concluído",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2420,
+    -240
+   ],
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Proposta aprovada (privado)').first().json.body.retorno }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000
+    },
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({vendaId:$('Proposta aprovada (privado)').first().json.body.vendaId,tentativa:$('Proposta aprovada (privado)').first().json.body.tentativa,etapa:'falhou',erro:'CLICKSIGN',...($('Criar documento').isExecuted&&$('Criar documento').first().json.document?.key?{documento:$('Criar documento').first().json.document.key}:{})}) }}"
+   },
+   "name": "Avisar falha",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2200,
+    360
+   ]
+  }
+ ],
+ "connections": {
+  "Proposta aprovada (privado)": {
+   "main": [
+    [
+     {
+      "node": "Validar pedido",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validar pedido": {
+   "main": [
+    [
+     {
+      "node": "Confirmar início com o app",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Confirmar início com o app": {
+   "main": [
+    [
+     {
+      "node": "Preparar documento",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar documento": {
+   "main": [
+    [
+     {
+      "node": "Criar documento",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Criar documento": {
+   "main": [
+    [
+     {
+      "node": "Avisar documento criado",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Avisar documento criado": {
+   "main": [
+    [
+     {
+      "node": "Preparar signatários",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar signatários": {
+   "main": [
+    [
+     {
+      "node": "Um signatário",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Um signatário": {
+   "main": [
+    [
+     {
+      "node": "Consultar documento",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Cadastrar signatário",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Cadastrar signatário": {
+   "main": [
+    [
+     {
+      "node": "Vincular com reconciliação",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Vincular com reconciliação": {
+   "main": [
+    [
+     {
+      "node": "Um signatário",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Consultar documento": {
+   "main": [
+    [
+     {
+      "node": "Preparar avisos",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar avisos": {
+   "main": [
+    [
+     {
+      "node": "Um aviso",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Um aviso": {
+   "main": [
+    [
+     {
+      "node": "Avisar envio concluído",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Solicitar assinatura pelo WhatsApp",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Solicitar assinatura pelo WhatsApp": {
+   "main": [
+    [
+     {
+      "node": "Um aviso",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Avisar falha",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveDataSuccessExecution": "none",
+  "saveDataErrorExecution": "none",
+  "saveManualExecutions": false,
+  "executionTimeout": 300
+ }
+}
