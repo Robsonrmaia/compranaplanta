@@ -47,6 +47,9 @@ const unidadeCurta = (rotulo: string | null | undefined) => (rotulo ? rotulo.spl
 
 function LinkGerado({ dados, aoFechar }: { dados: LinkNovo; aoFechar: () => void }) {
   const [copiado, setCopiado] = useState<'' | 'mensagem' | 'link'>('');
+  const caixa = useRef<HTMLDivElement>(null);
+  // O formulário e a lista ficam abaixo: no celular o convite aparecia fora da tela. Rola até ele.
+  useEffect(() => { caixa.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); caixa.current?.focus({ preventScroll: true }); }, []);
   const mensagem = mensagemConvite({ clienteNome: dados.clienteNome, empreendimento: dados.empreendimento, unidade: dados.unidade, link: dados.link, codigo: dados.codigo, expiraEm: dados.expiraEm });
   const copiar = async (qual: 'mensagem' | 'link') => {
     try { await navigator.clipboard.writeText(qual === 'mensagem' ? mensagem : dados.link); setCopiado(qual); setTimeout(() => setCopiado(''), 2000); } catch { /* o texto continua selecionável */ }
@@ -58,7 +61,7 @@ function LinkGerado({ dados, aoFechar }: { dados: LinkNovo; aoFechar: () => void
     if (!window.confirm(`Enviar a ficha de ${dados.clienteNome} para ${numero}? Confira se é o número do próprio cliente: o link já abre a ficha.`)) e.preventDefault();
   };
   return (
-    <div className="space-y-3 rounded-2xl border border-mare/30 bg-mare/5 p-4">
+    <div ref={caixa} tabIndex={-1} className="scroll-mt-28 space-y-3 rounded-2xl border border-mare/30 bg-mare/5 p-4 outline-none">
       <div className="flex items-start justify-between gap-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-atlantico"><Link2 size={16} /> Convite de {dados.clienteNome}</p>
         <button onClick={aoFechar} aria-label="Fechar" className="rounded p-1 text-slate-500 hover:bg-white"><X size={16} /></button>
@@ -109,6 +112,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
   // Venda criada num envio anterior cuja resposta se perdeu: o link original não volta (só o hash
   // fica no banco). O administrador decide se gera um novo.
   const [recuperada, setRecuperada] = useState<VendaRecuperada | null>(null);
+  // Avisos ficam no topo do painel: rola até eles para não passarem despercebidos no celular.
+  useEffect(() => { if (erro || recuperada) painel.current?.scrollTo({ top: 0, behavior: 'smooth' }); }, [erro, recuperada]);
 
   /** Pergunta ao servidor se o envio pendente criou a venda. true = resolvido (venda achada). */
   const consultarPendente = async (chave: string): Promise<boolean> => {
