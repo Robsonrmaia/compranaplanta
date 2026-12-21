@@ -12,6 +12,7 @@ import { totalProposta } from '../lib/server/aviso-ficha.js';
 import { origemEsperada } from '../lib/server/session.js';
 import { criar } from './vendas.js';
 import { aprovarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
+import { mensagemConvite } from '../src/convite/mensagem.js';
 
 /**
  * Acesso da Íris (agente da Gisele no Hermes) ao app, de servidor para servidor, com a chave
@@ -53,6 +54,21 @@ function resumoVenda(req: any, v: any) {
   };
 }
 const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
+
+/** Nome do empreendimento e rótulo da unidade, só para a mensagem pronta. Falha aqui não impede o convite. */
+async function nomesDaVenda(db: any, lancamentoId: unknown, unidadeId: unknown) {
+  const alvo: { empreendimento: string; unidade: string | null } = { empreendimento: '', unidade: null };
+  if (!ehUuid(lancamentoId)) return alvo;
+  try {
+    const l = await db.from('lancamentos').select('id, slug, status, ficha').eq('id', lancamentoId).maybeSingle();
+    if (l.data) alvo.empreendimento = normalizarEmpreendimento(l.data, null).nome;
+    if (ehUuid(unidadeId)) {
+      const u = await db.from('lancamento_unidades').select('unidade').eq('id', unidadeId).eq('lancamento_id', lancamentoId).maybeSingle();
+      if (typeof u.data?.unidade === 'string') alvo.unidade = u.data.unidade;
+    }
+  } catch { /* segue sem os nomes */ }
+  return alvo;
+}
 
 async function handler(req: any, res: any) {
   if (!irisAutorizada(req)) return res.status(401).json({ success: false, error: 'Não autorizado.' });
@@ -126,8 +142,20 @@ async function handler(req: any, res: any) {
     const { confirmadoPor, action: _a, ...resto } = b;
     const corpo = { ...resto, action: 'criar', preencherFicha: true };
     console.info(JSON.stringify({ ctx: 'iris criar convite', confirmadoPor, comCadastro: Boolean(b.cadastroReferencia && b.cadastroAutorizado === true) }));
+    const alvo = await nomesDaVenda(db, b.lancamentoId, b.unidadeId);
+    // Com o link novo, devolve também a mensagem pronta para a equipe encaminhar ao cliente.
+    const saida = {
+      codigo: 200,
+      status(c: number) { saida.codigo = c; return saida; },
+      json(r: any) {
+        const pronta = r?.success === true && typeof r.link === 'string' && typeof r.codigo === 'string';
+        return res.status(saida.codigo).json(pronta
+          ? { ...r, mensagem: mensagemConvite({ clienteNome: String(b.clienteNome || ''), empreendimento: alvo.empreendimento, unidade: alvo.unidade, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm }) }
+          : r);
+      },
+    };
     // Os cabeçalhos da requisição do Node ficam no protótipo e se perdem num spread: repassa explicitamente.
-    return criar({ method: req.method, headers: req.headers, body: corpo }, res);
+    return criar({ method: req.method, headers: req.headers, body: corpo }, saida);
   } catch (e) {
     const diagnostico = logErro('iris consulta', e);
     return res.status(502).json({ success: false, error: 'Não foi possível consultar agora.', diagnostico });

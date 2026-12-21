@@ -1,13 +1,16 @@
 import type { DadosConvite } from './tipos';
 
 /**
- * Convite real: o link é /convite#<token>. O token fica depois do "#", então o navegador não o
- * envia ao servidor ao abrir a página; a tela lê o token daqui e o manda só no corpo do POST.
+ * Convite real: o link é /convite#<token>.<código>. Tudo fica depois do "#", então o navegador não
+ * envia nada disso ao servidor ao abrir a página; a tela lê daqui e manda só no corpo do POST.
+ * Links antigos, só com o token (/convite#<token>), continuam valendo: o cliente digita o código.
  */
-export const tokenDoLink = (hash: string): string | null => {
-  const token = String(hash || '').replace(/^#/, '');
-  return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+export const lerLink = (hash: string): { token: string; codigo: string | null } | null => {
+  const m = /^([A-Za-z0-9_-]{43})(?:\.([0-9]{8}))?$/.exec(String(hash || '').replace(/^#/, ''));
+  return m ? { token: m[1], codigo: m[2] || null } : null;
 };
+
+export const tokenDoLink = (hash: string): string | null => lerLink(hash)?.token ?? null;
 
 /** O que POST /api/convite devolve quando o convite abre. */
 export type RespostaConvite = {
