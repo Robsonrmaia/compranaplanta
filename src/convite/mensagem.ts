@@ -24,7 +24,6 @@ export function mensagemConvite(m: DadosMensagem) {
   const emp = String(m.empreendimento || '').trim();
   const alvo = emp ? `do ${emp}` : 'do empreendimento';
   const unidade = m.unidade ? `, unidade ${String(m.unidade).trim()}` : '';
-  const ate = dataCurta(m.expiraEm);
   const assistente = ehAreias(emp) ? ' Lá você vai encontrar um assistente virtual que pode te ajudar no preenchimento.' : '';
   return [
     `Olá${primeiro ? ', ' + primeiro : ''}! Aqui é a Gisele, da Sonho & Mar Imóveis.`,
@@ -33,7 +32,8 @@ export function mensagemConvite(m: DadosMensagem) {
     '',
     `É só abrir o link abaixo e preencher tudo o que for necessário.${assistente} Depois que você enviar, nós conferimos a ficha e, quando a construtora exigir, devolvemos para a sua assinatura digital.`,
     '',
-    `Sua ficha${ate ? ` (válida até ${ate})` : ''}:`,
+    // Sem a data de validade (pedido do Robson em 21/12): o cliente não deve achar que pode deixar para o último dia.
+    'Sua ficha:',
     m.link,
     '',
     `Se o código de acesso for pedido, é ${m.codigo}.`,
