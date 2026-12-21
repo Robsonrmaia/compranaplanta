@@ -100,6 +100,11 @@ export function Convite({ convite, demonstracao, aviso, acesso }: {
               <h1 className="mt-2 font-display text-3xl text-creme sm:text-4xl">
                 Olá, <span className="texto-ouro italic">{convite.primeiroNome}</span>. Esta é a sua pasta.
               </h1>
+              {convite.inicio?.cadastroAnterior && fase === 'pasta' && (
+                <p role="note" className="mt-4 max-w-2xl rounded-2xl border border-areia/50 bg-areia/15 px-4 py-3 text-sm leading-relaxed text-creme backdrop-blur">
+                  Trouxemos dados do seu cadastro anterior na Sonho &amp; Mar, com a sua autorização. Confira cada campo e corrija o que mudou.
+                </p>
+              )}
               {aviso && fase === 'pasta' && (
                 <p role="note" className="mt-4 max-w-2xl rounded-2xl border border-areia/30 bg-creme/10 px-4 py-3 text-sm leading-relaxed text-creme/90 backdrop-blur">{aviso}</p>
               )}

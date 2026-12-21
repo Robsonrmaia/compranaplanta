@@ -1,5 +1,10 @@
 import { ehAreias } from '../impressao/areias';
-import { BuscaCadastro, Assinatura } from './CadastroCompra';
+import { BuscaCadastro, Assinatura, FONTES } from './CadastroCompra';
+
+// Cadastro anterior escolhido na busca. O painel guarda só a referência: CPF, RG, endereço e cônjuge
+// ficam no servidor e só entram na venda com a autorização marcada.
+const SEM_CADASTRO = { cadastroReferencia: '', cadastroTermo: '', cadastroOrigem: '', cadastroTraz: [] as string[], cadastroAutorizado: false };
+const FORM_VAZIO = { unidadeId: '', clienteNome: '', clienteWhatsapp: '', preencherFicha: false, email: '', profissao: '', nacionalidade: '', validadeDias: 7, ...SEM_CADASTRO };
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Link2, MessageCircle, RefreshCw, X, XCircle } from 'lucide-react';
 import { api, ErroApi } from '../lib/api';
@@ -88,7 +93,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [linkNovo, setLinkNovo] = useState<LinkNovo | null>(null);
-  const [form, setForm] = useState({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', preencherFicha: false, email: '', profissao: '', nacionalidade: '', validadeDias: 7 });
+  const [form, setForm] = useState<typeof FORM_VAZIO>(FORM_VAZIO);
   const painel = useRef<HTMLDivElement>(null);
 
   const falha = (e: any) => { if (e?.status === 401) aoExpirarSessao(); else setErro(e?.message || 'Algo deu errado.'); };
@@ -133,7 +138,10 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
       try {
         const r = await api<{ vendaId: string; reaproveitada: boolean; aviso?: string; codigo: string | null; link: string | null; linkAtivo: boolean; expiraEm: string | null; clienteWhatsapp: string | null }>('/api/vendas', {
           method: 'POST',
-          body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, preencherFicha: form.preencherFicha, email: form.email, profissao: form.profissao, nacionalidade: form.nacionalidade, validadeDias: form.validadeDias },
+          body: { action: 'criar', chaveIdempotencia: chave, lancamentoId: empreendimento.id, unidadeId: form.unidadeId || null, clienteNome: form.clienteNome, clienteWhatsapp: form.clienteWhatsapp, preencherFicha: form.preencherFicha, email: form.email, profissao: form.profissao, nacionalidade: form.nacionalidade, validadeDias: form.validadeDias,
+            ...(form.preencherFicha && form.cadastroReferencia && form.cadastroTraz.length > 0 && {
+              cadastroReferencia: form.cadastroReferencia, cadastroTermo: form.cadastroTermo, cadastroAutorizado: form.cadastroAutorizado,
+            }) },
         });
         envioPendente.limpar(empreendimento.id);
         if (r.aviso) setErro(r.aviso);
@@ -142,7 +150,7 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
         } else {
           setLinkNovo({ vendaId: r.vendaId, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm, clienteNome: form.clienteNome.trim(), whatsapp: r.clienteWhatsapp });
         }
-        setForm({ unidadeId: '', clienteNome: '', clienteWhatsapp: '', preencherFicha: false, email: '', profissao: '', nacionalidade: '', validadeDias: 7 });
+        setForm(FORM_VAZIO);
         await carregar();
       } catch (er) {
         if (er instanceof ErroApi && er.code === 'chave_reutilizada') {
@@ -223,7 +231,8 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
           <section className="space-y-4">
             <h3 className="font-display text-xl text-atlantico">Nova venda</h3>
             <BuscaCadastro usar={r => setForm(atual => ({ ...atual, preencherFicha: true, clienteNome: r.nome, clienteWhatsapp: r.whatsapp,
-              email: r.email, profissao: r.profissao, nacionalidade: r.nacionalidade }))} />
+              email: r.email, profissao: r.profissao, nacionalidade: r.nacionalidade,
+              cadastroReferencia: r.referencia, cadastroTermo: r.termo, cadastroOrigem: r.origem, cadastroTraz: r.traz, cadastroAutorizado: false }))} />
             <form onSubmit={criar} className="grid gap-4 rounded-2xl border border-nevoa/25 bg-white p-5 sm:grid-cols-2">
               <label className="space-y-1 sm:col-span-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Unidade</span>
@@ -262,6 +271,23 @@ export default function PainelEmpreendimento({ empreendimento, aoFechar, aoExpir
                   ? 'Confira se os dados acima pertencem ao comprador. Ele poderá revisá-los após validar o código. O cadastro de origem não será alterado.'
                   : 'Sem preenchimento, a venda guarda só nome e telefone. Os demais campos serão descartados.'}</span>
               </label>
+              {form.preencherFicha && form.cadastroReferencia && form.cadastroTraz.length > 0 && (
+                <div className="rounded-xl border border-areia/50 bg-creme p-3 text-sm text-atlantico sm:col-span-2">
+                  <label className="flex gap-2">
+                    <input type="checkbox" className="mt-1" checked={form.cadastroAutorizado}
+                      onChange={e => setForm({ ...form, cadastroAutorizado: e.target.checked })} />
+                    <span>
+                      <strong>O cliente autorizou usar o cadastro de {(FONTES[form.cadastroOrigem] || 'cadastro anterior').toLowerCase()} nesta compra.</strong>
+                      <span className="mt-1 block text-xs text-slate-600">
+                        Também vão para a ficha: {form.cadastroTraz.join(', ')}. O comprador vê tudo depois de validar o código e confere antes de enviar.
+                        Sem a autorização, vão só os dados acima. O cadastro de origem não muda.
+                      </span>
+                    </span>
+                  </label>
+                  <button type="button" className="mt-2 text-xs font-semibold text-oceano"
+                    onClick={() => setForm({ ...form, ...SEM_CADASTRO })}>Não usar este cadastro</button>
+                </div>
+              )}
               <label className="space-y-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Validade do link</span>
                 <select value={form.validadeDias} onChange={(e) => setForm({ ...form, validadeDias: Number(e.target.value) })}
