@@ -316,7 +316,8 @@ function aplicarConvite(dados){
  if(access){$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true}
 }
 // Convite do Areias aberto na mesma aba (o link leva o código): a página do convite deixou os dados nesta aba.
-if(online&&!admin&&location.hash==='#convite'&&!window.opener){
+// Vale mesmo com window.opener (alguns apps abrem o link assim); o caminho antigo por postMessage continua.
+if(online&&!admin&&location.hash==='#convite'){
  setTimeout(()=>{try{const salvo=JSON.parse(sessionStorage.getItem('areias-convite')||'null');if(salvo)aplicarConvite(salvo)}catch{}},0)
 }
 if(!online)$('notice').textContent='Versão para preenchimento e impressão. Salve em PDF antes de fechar. Para enviar, abra seu convite no Compra na Planta.';
