@@ -85,7 +85,7 @@ const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as cons
  * link cancelado continua cancelado. Como só o HMAC do par fica no banco, o link original não
  * pode ser mostrado de novo; para recuperá-lo, o administrador gera um novo de forma explícita.
  */
-async function criar(req: any, res: any) {
+export async function criar(req: any, res: any) {
   const b = req.body || {};
   if (!somenteCampos(b, CAMPOS_CRIAR)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
   if (!ehUuid(b.chaveIdempotencia)) return res.status(400).json({ success: false, error: 'Envio inválido. Atualize a página.' });

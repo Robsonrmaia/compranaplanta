@@ -332,9 +332,40 @@ if(admin&&online){
   $('notice').textContent='Ficha recebida em '+new Date(data.recebida).toLocaleString('pt-BR')+' · Somente leitura';
  }).catch(()=>{$('notice').textContent='Ficha indisponível. Entre novamente no painel e abra a venda.'})
 }
+// Dados principais: a mesma lista do servidor (lib/server/areias-obrigatorios.ts). Mude as duas juntas.
+const OBRIG_T={nome:'nome completo',estado:'estado civil',nacionalidade:'nacionalidade',nascimento:'data de nascimento',rg:'RG',orgaoEmissor:'órgão emissor',cpf:'CPF',profissao:'profissão',renda:'renda mensal',logradouro:'endereço',numero:'número',bairro:'bairro',cep:'CEP',cidade:'cidade/estado',whatsapp:'celular',email:'e-mail'};
+const OBRIG_C={nome:'nome completo',nascimento:'data de nascimento',rg:'RG',orgaoEmissor:'órgão emissor',cpf:'CPF',profissao:'profissão'};
+function vazioCampo(nome){
+ const caixas=[...form.querySelectorAll('[name="'+CSS.escape(nome)+'"]')];
+ if(!caixas.length)return true;
+ if(caixas[0].type==='checkbox'||caixas[0].type==='radio')return !caixas.some(c=>c.checked);
+ return !String(caixas[0].value||'').trim()
+}
+function pendencias(){
+ const f=[];const add=(name,rotulo)=>f.push({name,rotulo});
+ if(vazioCampo('unidade'))add('unidade','unidade');
+ for(const [c,r] of Object.entries(OBRIG_T))if(vazioCampo('titular.'+c))add('titular.'+c,'1º proponente: '+r);
+ const email=field('titular.email').value.trim();
+ if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add('titular.email','1º proponente: e-mail válido');
+ if(/casad|uni[aã]o/i.test(field('titular.estado').value)){
+  if(vazioCampo('titular.regime'))add('titular.regime','1º proponente: regime de comunhão');
+  for(const [c,r] of Object.entries(OBRIG_C))if(vazioCampo('conjuge.'+c))add('conjuge.'+c,'2º proponente: '+r);
+ }
+ if(!lines.some((_,i)=>field('r'+i+'c2').value.trim()))add('r0c2','ao menos uma condição de pagamento');
+ return f
+}
+function avisarPendencias(lista){
+ const rotulos=lista.map(x=>typeof x==='string'?x:x.rotulo);
+ $('receipt').textContent='Antes de enviar, preencha: '+rotulos.slice(0,6).join(', ')+(rotulos.length>6?' e mais '+(rotulos.length-6)+'.':'.');
+ const primeiro=lista.find(x=>typeof x!=='string');
+ if(primeiro){const el=noVisivel(form.querySelector('[name="'+CSS.escape(primeiro.name)+'"]'));el?.focus();el?.scrollIntoView?.({block:'center'})}
+ document.dispatchEvent(new CustomEvent('areias-pendencias',{detail:rotulos}));
+}
 $('send').onclick=async()=>{
  const msg=$('receipt');msg.textContent='';
  totals();if(!relatar())return;
+ const falta=pendencias();
+ if(falta.length)return avisarPendencias(falta);
  const fail=(name,message)=>{msg.textContent=message;const el=noVisivel(field(name));el.focus();el.setCustomValidity(message);el.reportValidity();el.setCustomValidity('')};
  if(field('titular.nome').value.trim().length<2)return fail('titular.nome','Informe o nome completo.');
  if(field('titular.cpf').value.replace(/\D/g,'').length!==11)return fail('titular.cpf','Confira os 11 dígitos do CPF.');
@@ -359,7 +390,9 @@ $('send').onclick=async()=>{
  try{
   const r=await fetch('/api/ficha-areias',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const result=await r.json();
-  if(!r.ok||result.success!==true){msg.textContent=result.error||'Envio não confirmado. Confira os dados.';return}
+  if(!r.ok||result.success!==true){
+   if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
+   msg.textContent=result.error||'Envio não confirmado. Confira os dados.';return}
   access=null;$('link').value=$('code').value='';freeze();
   msg.textContent=$('notice').textContent='Ficha recebida pela Sonho & Mar. Salve sua cópia em PDF. A proposta ainda passará por análise.';
  }catch{msg.textContent='Não foi possível confirmar o envio. Mantenha a aba aberta e tente novamente.'}
@@ -747,6 +780,14 @@ form.addEventListener('input',()=>{if(folha.on)puxar()});
   finally{ocupado=false;$('ajudaResponder').disabled=false;$('ajudaTexto').focus()}
  }
  $('ajudaResponder').onclick=()=>{const t=$('ajudaTexto').value;$('ajudaTexto').value='';falar(t)};
+ // Envio bloqueado por dados faltando: o assistente abre, lista o que falta e oferece ajuda.
+ document.addEventListener('areias-pendencias',e=>{
+  const lista=(e.detail||[]).slice(0,12);if(!lista.length)return;
+  abrir(true);
+  if(aceite){mostrar('ajudaConversa');nota('Antes de enviar, falta: '+lista.join(', ')+'.');falar('Tentei enviar, mas falta preencher: '+lista.join(', ')+'. Me ajude com esses dados.',true);return}
+  $('ajudaOla').textContent='Quase lá! Antes de enviar, falta preencher: '+lista.join(', ')+'. Quer que eu te ajude a completar conversando?';
+  mostrar('ajudaInicio');
+ });
  $('ajudaTexto').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ajudaResponder').click()}});
 
  $('ajudaEnviar').onclick=async()=>{

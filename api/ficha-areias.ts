@@ -3,6 +3,8 @@ import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
 import { chaveIp, obterLimiteStore, REGRAS_CONVITE } from '../lib/server/limite.js';
 import { codigoValido, hashConvite, hashToken, tokenComFormatoValido } from '../lib/server/convites.js';
+import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
+import { avisarFichaRecebida } from '../lib/server/aviso-ficha.js';
 
 const pessoas = 'nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email'.split(' ');
 const campos = ['token','codigo','confirmacao','unidade','torre','gerente','corretor','hora','meio','destino','extrahora','extrameio','extradestino','obs','dia','local','data',
@@ -45,9 +47,16 @@ async function handler(req: any, res: any) {
       return res.status(400).json({success:false,error:'Revise as condições de pagamento.'});
     }
   }
+  const faltam = pendenciasAreias(ficha);
+  if (faltam.length) {
+    return res.status(400).json({success:false,code:'dados_incompletos',faltam,
+      error:'Antes de enviar, preencha: '+faltam.slice(0,6).join(', ')+(faltam.length>6?' e mais '+(faltam.length-6)+'.':'.')});
+  }
   const {data,error}=await getServerSupabase().rpc('compra_receber_areias',{p_hash:hash,p_ficha:ficha});
   if(error) return res.status(503).json({success:false,error:'Não foi possível confirmar o recebimento. Tente novamente.'});
   if(data !== true) return res.status(409).json(INDISPONIVEL);
+  // O aviso à equipe nunca desfaz nem atrasa muito o recebimento: falha só fica no registro.
+  await avisarFichaRecebida(hash, ficha, req);
   return res.status(200).json({success:true});
 }
 export default rota(handler,{metodos:['POST'],exigirOrigin:true,limiteBytes:20*1024,campos});
