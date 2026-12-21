@@ -54,7 +54,9 @@ test('casado(a) exige regime e dados do 2º proponente; sem pagamento também bl
   assert.ok(faltam.includes('1º proponente: regime de comunhão'));
   assert.ok(faltam.includes('2º proponente: CPF'));
   const { r0c2: _a, r9c2: _b, ...semPagamento } = completa;
-  assert.ok(pendenciasAreias(semPagamento).includes('ao menos uma condição de pagamento'));
+  // Na assinatura os valores são obrigatórios; no envio do cliente, não (a equipe define pela Íris).
+  assert.ok(pendenciasAreias(semPagamento).includes('condições de pagamento (a equipe define pela Íris)'));
+  assert.deepEqual(pendenciasAreias(semPagamento, { semValores: true }), []);
   assert.ok(pendenciasAreias({ ...completa, 'titular.email': 'sem-arroba' }).includes('1º proponente: e-mail válido'));
   assert.deepEqual(pendenciasAreias(completa), []);
 });
@@ -68,7 +70,12 @@ test('ficha completa: grava e avisa a equipe só com resumo, sem CPF, RG, renda 
   assert.equal(avisos[0].init.headers['X-Compra-Aviso'], 'segredo-aviso');
   const corpo = JSON.parse(avisos[0].init.body);
   assert.equal(corpo.cliente, 'Paula');
-  assert.equal(corpo.total, 'R$ 600.000,00');
+  // Valores mandados pelo cliente são descartados: a parte 04 é da equipe.
+  assert.equal(corpo.total, '');
+  assert.match(corpo.texto, /Valores: defina com a Íris/);
+  const gravada = rpcs[0].args.p_ficha;
+  for (const k of ['r0c1', 'r0c2', 'r9c1', 'r9c2']) assert.equal(gravada[k], undefined, k);
+  assert.equal(gravada['titular.nome'], 'Paula Teste Lima');
   assert.equal(corpo.painel, 'https://compranaplanta.vercel.app/areias-do-sul.html#painel-' + V1);
   const texto = JSON.stringify(corpo);
   for (const segredo of ['52998224725', '12.345.678', '10.000,00', 'Rua A', '45654', 'paula@example.com', '73988880001', 'Lima']) assert.ok(!texto.includes(segredo), segredo);

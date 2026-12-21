@@ -181,3 +181,74 @@ test('falha sem a chave do documento depois de começar: só libera com a confer
   await voltar({ vendaId: V1, tentativa: t2, etapa: 'enviada' });
   assert.equal((await lib.liberarAssinatura(V1)).status, 409);
 });
+
+// ---------------------------------------------------------------- valores definidos pela equipe (Íris)
+const chamarIris = async (body: any) => { const res = fakeRes(); await iris(fakeReq({ body, headers: { authorization: 'Bearer ' + IRIS } }), res); return res; };
+const PLANO = JSON.stringify([[0, 1, '20.000,00', '2027-01-10'], [5, 24, '2.500,00', '2027-02-10']]);
+
+test('ficha sem valores: prévia aponta as condições de pagamento e não deixa enviar', async () => {
+  const { r0c1: _a, r0c2: _b, ...semValores } = ficha;
+  linha = novaLinha({ dados: { areias: semValores } });
+  const p = await lib.previaAssinatura(V1);
+  assert.equal(p.podeEnviar, false);
+  assert.ok(p.problemas.some((x: string) => /condições de pagamento/.test(x)));
+});
+
+test('conferir valores: devolve o resumo com o total e não grava nada', async () => {
+  const { r0c1: _a, r0c2: _b, ...semValores } = ficha;
+  linha = novaLinha({ dados: { areias: semValores } });
+  const res = await chamarIris({ action: 'conferir_valores', vendaId: V1, plano: PLANO, dia: 'Dia 10', obs: 'Sujeita à aprovação.' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.gravado, false);
+  assert.equal(res.body.total.replace(/\s/g, ' '), 'R$ 80.000,00');
+  assert.deepEqual(res.body.linhas.map((l: any) => l.parcela), ['Ato', 'Mensal 1']);
+  assert.equal(linha.dados.valores, undefined);
+  assert.equal(linha.atualizado_em, 't0');
+});
+
+test('definir valores exige quem confirmou; grava em dados.valores sem mexer na ficha do cliente; prévia passa a usar', async () => {
+  const { r0c1: _a, r0c2: _b, ...semValores } = ficha;
+  linha = novaLinha({ dados: { areias: semValores } });
+  const sem = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO });
+  assert.equal(sem.statusCode, 400);
+  assert.equal(linha.dados.valores, undefined);
+  const com = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO, dia: 'Dia 10', confirmadoPor: 'gisele' });
+  assert.equal(com.statusCode, 200);
+  assert.equal(com.body.gravado, true);
+  assert.deepEqual(linha.dados.areias, semValores);
+  assert.equal(linha.dados.valores.definidosPor, 'gisele');
+  assert.equal(linha.dados.valores.campos.r5c1, '24');
+  assert.equal(linha.dados.valores.campos.dia, 'Dia 10');
+  const p = await lib.previaAssinatura(V1);
+  assert.deepEqual(p.problemas, []);
+  assert.equal(p.podeEnviar, true);
+  // A ficha resumida para a Íris mostra o total e que os valores foram definidos.
+  const f = await chamarIris({ action: 'previa_assinatura', vendaId: V1 });
+  assert.equal(f.body.podeEnviar, true);
+});
+
+test('valores inválidos ou incoerentes: 400 com o motivo, sem gravar', async () => {
+  const casos: [string, RegExp][] = [
+    ['[]', /de 1 a 12/],
+    ['[[0,2,"1.000,00","2027-01-10"]]', /Quantidade inválida em Ato/],
+    ['[[5,24,"2500","2027-02-10"],[5,1,"1,00","2027-03-10"]]', /repetido/],
+    ['[[5,24,"abc","2027-02-10"]]', /Valor inválido em Mensal 1/],
+    ['[[5,24,"2.500,00","10/02/2027"]]', /vencimento inválido/],
+    ['[[0,1,"20.000,00","2026-12-01"]]', /anterior à data da proposta/],
+  ];
+  for (const [plano, erro] of casos) {
+    const res = await chamarIris({ action: 'conferir_valores', vendaId: V1, plano });
+    assert.equal(res.statusCode, 400, plano);
+    assert.match(res.body.error, erro, plano);
+  }
+  const dia = await chamarIris({ action: 'conferir_valores', vendaId: V1, plano: PLANO, dia: 'Dia 07' });
+  assert.equal(dia.statusCode, 400);
+  assert.equal(linha.dados.valores, undefined);
+});
+
+test('com a assinatura em andamento, os valores não mudam', async () => {
+  linha = novaLinha({ status: 'em_analise', dados: { areias: { ...ficha }, assinatura: { estado: 'enviada', tentativa: 'x', documento: DOC, aprovadaPor: 'gisele', aprovadaEm: '2026-12-20T13:00:00Z', atualizadaEm: '2026-12-20T13:05:00Z' } } });
+  const res = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO, confirmadoPor: 'robson' });
+  assert.equal(res.statusCode, 409);
+  assert.equal(linha.dados.valores, undefined);
+});

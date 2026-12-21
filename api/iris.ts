@@ -11,7 +11,8 @@ import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
 import { totalProposta } from '../lib/server/aviso-ficha.js';
 import { origemEsperada } from '../lib/server/session.js';
 import { criar } from './vendas.js';
-import { aprovarAssinatura, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
+import { aprovarAssinatura, definirValores, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
+import { fichaCompleta } from '../lib/server/areias-valores.js';
 import { mensagemConvite } from '../src/convite/mensagem.js';
 
 /**
@@ -28,6 +29,9 @@ const ACOES: Record<string, readonly string[]> = {
   buscar_cadastro: ['action', 'termo'],
   previa_assinatura: ['action', 'vendaId'],
   aprovar_assinatura: ['action', 'vendaId', 'confirmadoPor'],
+  // Valores da proposta (parte 04): conferir mostra o resumo sem gravar; gravar exige confirmadoPor.
+  conferir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs'],
+  definir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs', 'confirmadoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
     'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'confirmadoPor'],
 };
@@ -44,16 +48,17 @@ const primeiroNome = (v: unknown) => String(v ?? '').trim().split(/\s+/)[0] || '
 const painel = (req: any, id: string) => { const o = origemEsperada(req); return o ? o + '/areias-do-sul.html#painel-' + id : ''; };
 
 function resumoVenda(req: any, v: any) {
-  const areias = v.areias && typeof v.areias === 'object' && !Array.isArray(v.areias) ? v.areias : null;
+  const areias = fichaCompleta({ areias: v.areias, valores: v.valores });
   return {
     vendaId: v.id, cliente: primeiroNome(v.cliente_nome), unidade: v.unidade_rotulo || null, status: v.status,
     criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, convite: situacaoConvite(v.compra_convites),
-    ...(areias && { pendencias: pendenciasAreias(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']) }),
+    ...(areias && { pendencias: pendenciasAreias(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
+      valoresDefinidos: Boolean(v.valores?.campos), valoresPor: v.valores?.definidosPor || null }),
     assinatura: situacaoAssinatura(v.assinatura),
     painel: v.enviada_em ? painel(req, v.id) : null,
   };
 }
-const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
+const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, valores:dados->valores, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
 
 /** Nome do empreendimento e rótulo da unidade, só para a mensagem pronta. Falha aqui não impede o convite. */
 async function nomesDaVenda(db: any, lancamentoId: unknown, unidadeId: unknown) {
@@ -120,6 +125,17 @@ async function handler(req: any, res: any) {
         whatsapp: r.whatsapp && 'Final ' + r.whatsapp.slice(-4), traz: r.extras ? resumoExtras(r.extras) : [],
       })) });
     }
+    if (b.action === 'conferir_valores' || b.action === 'definir_valores') {
+      if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+      const gravar = b.action === 'definir_valores';
+      // A Íris mostra o resumo (conferir_valores) e só grava com a confirmação da Gisele ou do Robson.
+      if (gravar && b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {
+        return res.status(400).json({ success: false, error: 'Mostre o resumo dos valores, peça a confirmação e informe confirmadoPor.' });
+      }
+      if (gravar) console.info(JSON.stringify({ ctx: 'iris definir valores', confirmadoPor: b.confirmadoPor }));
+      const r = await definirValores(b.vendaId, { plano: b.plano, dia: b.dia, obs: b.obs }, gravar ? b.confirmadoPor : '', !gravar);
+      return res.status(r.status).json(r.corpo);
+    }
     if (b.action === 'previa_assinatura' || b.action === 'aprovar_assinatura') {
       if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
       if (b.action === 'previa_assinatura') {
@@ -163,6 +179,6 @@ async function handler(req: any, res: any) {
 }
 
 export default rota(handler, {
-  metodos: ['POST'], limiteBytes: 2 * 1024,
+  metodos: ['POST'], limiteBytes: 4 * 1024,
   campos: [...new Set(Object.values(ACOES).flat())],
 });

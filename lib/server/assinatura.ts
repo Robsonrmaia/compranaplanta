@@ -14,6 +14,7 @@ import { mascararCpf, soDigitos } from '../shared/cpf.js';
 import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
 import { conferenciaAreias } from './areias-conferencia.js';
 import { pdfAreias } from './areias-pdf.js';
+import { conferirPlano, fichaCompleta, lerPlano, resumoPlano, type EntradaValores } from './areias-valores.js';
 
 export type Etapa = 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
 export type Assinatura = {
@@ -81,7 +82,7 @@ export function situacaoAssinatura(a: Assinatura | null | undefined, agora = Dat
 }
 
 /** Pode (re)aprovar? Só sem documento criado: nunca arrisca dois documentos no ClickSign. */
-function podeAprovar(v: Venda, agora: number): string | null {
+export function podeAprovar(v: Venda, agora: number): string | null {
   if (!v.dados?.areias || typeof v.dados.areias !== 'object') return 'A ficha ainda não foi recebida.';
   const a: Assinatura | undefined = v.dados.assinatura;
   if (v.status === 'enviada' && !a) return null;
@@ -106,7 +107,7 @@ export async function previaAssinatura(vendaId: string) {
   const v = await lerVenda(vendaId);
   if (!v) return { encontrada: false as const };
   const motivo = podeAprovar(v, Date.now());
-  const ficha = v.dados?.areias || {};
+  const ficha = fichaCompleta(v.dados) || {};
   const referencia = v.enviada_em ? new Date(v.enviada_em) : new Date();
   const problemas = v.dados?.areias ? impedimentos(ficha, referencia) : [];
   return {
@@ -147,7 +148,7 @@ export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, re
   const agora = Date.now();
   const motivo = podeAprovar(v, agora);
   if (motivo) return { status: 409, corpo: { success: false, code: 'nao_pode_enviar', error: motivo } };
-  const ficha = v.dados.areias;
+  const ficha = fichaCompleta(v.dados) as Record<string, string>;
   const problemas = impedimentos(ficha, v.enviada_em ? new Date(v.enviada_em) : new Date(agora));
   if (problemas.length) return { status: 400, corpo: { success: false, code: 'ficha_com_pendencias', problemas, error: 'A ficha precisa de ajustes antes da assinatura: ' + problemas.slice(0, 3).join('; ') + '.' } };
   const pdf = pdfAreias(ficha);
@@ -190,6 +191,34 @@ export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, re
   } finally {
     clearTimeout(prazo);
   }
+}
+
+/**
+ * Valores da proposta (parte 04), definidos pela equipe depois que o cliente envia a ficha.
+ * Só enquanto a proposta pode ser aprovada para assinatura (antes do envio, ou depois de um envio liberado).
+ * apenasConferir: valida e devolve o resumo sem gravar, para a Íris mostrar antes da confirmação.
+ */
+export async function definirValores(vendaId: string, entrada: EntradaValores, definidosPor: string, apenasConferir: boolean): Promise<Resultado> {
+  if (!apenasConferir && !APROVADORES.has(definidosPor)) return { status: 400, corpo: { success: false, error: 'Informe quem confirmou os valores.' } };
+  const plano = lerPlano(entrada);
+  if ('erro' in plano) return { status: 400, corpo: { success: false, code: 'plano_invalido', error: plano.erro } };
+  const v = await lerVenda(vendaId);
+  if (!v) return { status: 404, corpo: { success: false, error: 'Venda não encontrada.' } };
+  const motivo = podeAprovar(v, Date.now());
+  if (motivo) return { status: 409, corpo: { success: false, code: 'nao_pode_definir', error: motivo } };
+  const completa = { ...(fichaCompleta({ ...v.dados, valores: { campos: plano.campos } }) as Record<string, string>) };
+  const pontos = conferirPlano(completa, v.enviada_em ? new Date(v.enviada_em) : new Date());
+  if (pontos.length) return { status: 400, corpo: { success: false, code: 'plano_incoerente', pontos, error: 'Revise: ' + pontos.slice(0, 3).join('; ') + '.' } };
+  const resumo = resumoPlano(plano.campos);
+  if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, ...resumo } };
+  const valores = { campos: plano.campos, definidosPor, definidosEm: new Date().toISOString() };
+  const { data, error } = await getServerSupabase().from('compra_vendas')
+    .update({ dados: { ...v.dados, valores } })
+    .eq('id', v.id).eq('status', v.status).eq('atualizado_em', v.atualizado_em)
+    .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return { status: 409, corpo: { success: false, code: 'venda_mudou', error: 'A venda mudou agora há pouco. Consulte de novo e repita.' } };
+  return { status: 200, corpo: { success: true, gravado: true, ...resumo } };
 }
 
 const TRANSICOES: Record<string, Etapa[]> = {
