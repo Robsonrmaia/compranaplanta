@@ -13,7 +13,7 @@ import { lerVenda, type Resultado } from './assinatura.js';
 export const REGIMES = ['Comunhão parcial de bens', 'Comunhão universal de bens', 'Separação total de bens', 'União estável'];
 const PESSOA = ('nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa '
   + 'admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email').split(' ');
-const CAMPOS = new Set(['unidade', 'torre', ...['titular.', 'conjuge.'].flatMap(p => PESSOA.map(c => p + c))]);
+const CAMPOS = new Set(['unidade', 'torre', 'gerente', 'corretor', ...['titular.', 'conjuge.'].flatMap(p => PESSOA.map(c => p + c))]);
 const CONFIRMAM = new Set(['gisele', 'robson']);
 
 const semAcento = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -59,7 +59,7 @@ export function resumoFicha(f: Record<string, string>) {
     cpf: f[p + '.cpf'] ? 'Final ' + soDigitos(f[p + '.cpf']).slice(-2) : null,
     celular: f[p + '.whatsapp'] ? 'Final ' + soDigitos(f[p + '.whatsapp']).slice(-4) : null,
   });
-  return { unidade: f.unidade || null, titular: pessoa('titular'), segundo: temSegundo(f) ? pessoa('conjuge') : null };
+  return { unidade: f.unidade || null, corretor: f.corretor || null, gerente: f.gerente || null, titular: pessoa('titular'), segundo: temSegundo(f) ? pessoa('conjuge') : null };
 }
 
 /** Confere (sem gravar) ou grava a ficha transcrita pela equipe. Só grava completa, coerente e confirmada. */

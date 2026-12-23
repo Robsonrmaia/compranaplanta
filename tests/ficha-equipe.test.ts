@@ -61,6 +61,15 @@ test('registrar exige confirmação e ficha completa', async () => {
   assert.equal(gravou, null);
 });
 
+test('corretor e gerente podem vir na ficha e aparecem no resumo; imobiliária é fixa no PDF', async () => {
+  const r = await registrar({ ...completa, corretor: 'Corretora Teste', gerente: 'Gerente Teste' });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.resumo.corretor, 'Corretora Teste');
+  assert.equal(gravou.valores.dados.areias.corretor, 'Corretora Teste');
+  assert.equal(gravou.valores.dados.areias.gerente, 'Gerente Teste');
+  assert.equal((await conferir({ ...completa, imob: 'Outra' })).statusCode, 400);
+});
+
 test('registrar grava na venda existente, marcada como preenchida pela equipe', async () => {
   const r = await registrar(completa);
   assert.equal(r.statusCode, 200);
