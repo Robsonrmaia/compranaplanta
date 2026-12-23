@@ -14,12 +14,14 @@ import { criar } from './vendas.js';
 import { aprovarAssinatura, definirValores, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 import { fichaCompleta } from '../lib/server/areias-valores.js';
 import { fichaPelaEquipe } from '../lib/server/ficha-equipe.js';
+import { pdfDaFicha } from '../lib/server/ficha-pdf.js';
 import { mensagemConvite } from '../src/convite/mensagem.js';
 
 /**
  * Acesso da Íris (agente da Gisele no Hermes) ao app, de servidor para servidor, com a chave
  * COMPRA_IRIS_TOKEN. Só estas ações existem. Nenhuma devolve CPF, RG, renda, endereço ou dados
- * bancários: para ver a ficha completa, a Íris manda o link do painel, que pede login.
+ * bancários, com uma exceção: pdf_ficha, o PDF que a Gisele ou o Robson pedem e que a Íris entrega
+ * só no Telegram privado deles. Fora isso, a ficha completa abre pelo link do painel, que pede login.
  * Gerar convite exige confirmadoPor (a Íris pergunta à Gisele ou ao Robson antes de chamar).
  */
 
@@ -36,6 +38,8 @@ const ACOES: Record<string, readonly string[]> = {
   // Ficha que o cliente preencheu fora do link (PDF, papel): conferir não grava; registrar exige confirmadoPor.
   conferir_ficha: ['action', 'vendaId', 'ficha'],
   registrar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
+  // PDF da ficha completa: só a pedido da Gisele ou do Robson.
+  pdf_ficha: ['action', 'vendaId', 'pedidoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
     'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'confirmadoPor'],
 };
@@ -153,6 +157,11 @@ async function handler(req: any, res: any) {
       if (gravar) console.info(JSON.stringify({ ctx: 'iris registrar ficha', confirmadoPor: b.confirmadoPor }));
       const r = await fichaPelaEquipe(b.vendaId, b.ficha, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
+    }
+    if (b.action === 'pdf_ficha') {
+      const r = await pdfDaFicha(b.vendaId, b.pedidoPor);
+      if (r.status === 200) console.info(JSON.stringify({ ctx: 'iris pdf ficha', pedidoPor: b.pedidoPor, vendaId: b.vendaId }));
+      return res.status(r.status).json(r.corpo);
     }
     if (b.action === 'previa_assinatura' || b.action === 'aprovar_assinatura') {
       if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
