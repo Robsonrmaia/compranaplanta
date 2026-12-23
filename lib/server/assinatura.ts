@@ -60,11 +60,11 @@ export function impedimentos(f: Record<string, unknown>, referencia: Date): stri
   return 'problemas' in pdf ? pdf.problemas : [];
 }
 
-type Venda = { id: string; status: string; atualizado_em: string; enviada_em: string | null; unidade_rotulo: string | null; dados: any };
+type Venda = { id: string; status: string; atualizado_em: string; enviada_em: string | null; unidade_rotulo: string | null; empreendimento_nome?: string; cliente_nome?: string; dados: any };
 
 export async function lerVenda(vendaId: string): Promise<Venda | null> {
   const { data, error } = await getServerSupabase().from('compra_vendas')
-    .select('id, status, atualizado_em, enviada_em, unidade_rotulo, dados').eq('id', vendaId)
+    .select('id, status, atualizado_em, enviada_em, unidade_rotulo, empreendimento_nome, cliente_nome, dados').eq('id', vendaId)
     .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).maybeSingle();
   if (error) throw error;
   return (data as Venda) || null;

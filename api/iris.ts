@@ -13,6 +13,7 @@ import { origemEsperada } from '../lib/server/session.js';
 import { criar } from './vendas.js';
 import { aprovarAssinatura, definirValores, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 import { fichaCompleta } from '../lib/server/areias-valores.js';
+import { fichaPelaEquipe } from '../lib/server/ficha-equipe.js';
 import { mensagemConvite } from '../src/convite/mensagem.js';
 
 /**
@@ -32,6 +33,9 @@ const ACOES: Record<string, readonly string[]> = {
   // Valores da proposta (parte 04): conferir mostra o resumo sem gravar; gravar exige confirmadoPor.
   conferir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs'],
   definir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs', 'confirmadoPor'],
+  // Ficha que o cliente preencheu fora do link (PDF, papel): conferir não grava; registrar exige confirmadoPor.
+  conferir_ficha: ['action', 'vendaId', 'ficha'],
+  registrar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
     'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'confirmadoPor'],
 };
@@ -51,14 +55,14 @@ function resumoVenda(req: any, v: any) {
   const areias = fichaCompleta({ areias: v.areias, valores: v.valores });
   return {
     vendaId: v.id, cliente: primeiroNome(v.cliente_nome), unidade: v.unidade_rotulo || null, status: v.status,
-    criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, convite: situacaoConvite(v.compra_convites),
+    criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, fichaPelaEquipe: v.origem?.meio === 'equipe', convite: situacaoConvite(v.compra_convites),
     ...(areias && { pendencias: pendenciasAreias(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
       valoresDefinidos: Boolean(v.valores?.campos), valoresPor: v.valores?.definidosPor || null }),
     assinatura: situacaoAssinatura(v.assinatura),
     painel: v.enviada_em ? painel(req, v.id) : null,
   };
 }
-const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, valores:dados->valores, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
+const CAMPOS_VENDA = 'id, unidade_rotulo, cliente_nome, status, criado_em, enviada_em, areias:dados->areias, valores:dados->valores, origem:dados->origemFicha, assinatura:dados->assinatura, compra_convites(expira_em, revogado_em, criado_em, ultimo_acesso_em, acessos)';
 
 /** Nome do empreendimento e rótulo da unidade, só para a mensagem pronta. Falha aqui não impede o convite. */
 async function nomesDaVenda(db: any, lancamentoId: unknown, unidadeId: unknown) {
@@ -80,6 +84,10 @@ async function handler(req: any, res: any) {
   const b = req.body || {};
   const permitidos = ACOES[b.action];
   if (!permitidos || !somenteCampos(b, permitidos)) return res.status(400).json({ success: false, error: 'Ação ou campo não permitido.' });
+  // Só a ficha pode ser um texto longo; os outros campos seguem com o limite de sempre.
+  if (Object.entries(b).some(([k, v]) => k !== 'ficha' && typeof v === 'string' && v.length > 1000)) {
+    return res.status(400).json({ success: false, error: 'Texto grande demais.' });
+  }
   try {
     const limite = await obterLimiteStore().consumir('cnp:iris', 300, 3600, 900, 3600);
     if (!limite.permitido) return res.status(429).json({ success: false, error: 'Muitas consultas seguidas. Aguarde alguns minutos.' });
@@ -136,6 +144,16 @@ async function handler(req: any, res: any) {
       const r = await definirValores(b.vendaId, { plano: b.plano, dia: b.dia, obs: b.obs }, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo);
     }
+    if (b.action === 'conferir_ficha' || b.action === 'registrar_ficha') {
+      if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+      const gravar = b.action === 'registrar_ficha';
+      if (gravar && b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {
+        return res.status(400).json({ success: false, error: 'Mostre o resumo da ficha, peça a confirmação e informe confirmadoPor.' });
+      }
+      if (gravar) console.info(JSON.stringify({ ctx: 'iris registrar ficha', confirmadoPor: b.confirmadoPor }));
+      const r = await fichaPelaEquipe(b.vendaId, b.ficha, gravar ? b.confirmadoPor : '', !gravar);
+      return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
+    }
     if (b.action === 'previa_assinatura' || b.action === 'aprovar_assinatura') {
       if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
       if (b.action === 'previa_assinatura') {
@@ -179,6 +197,6 @@ async function handler(req: any, res: any) {
 }
 
 export default rota(handler, {
-  metodos: ['POST'], limiteBytes: 4 * 1024,
+  metodos: ['POST'], limiteBytes: 16 * 1024, textoMax: 8000,
   campos: [...new Set(Object.values(ACOES).flat())],
 });
