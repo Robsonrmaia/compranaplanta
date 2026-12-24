@@ -174,3 +174,28 @@ test('no registro pelo print, opção mal lida não barra o resto e texto que n�
   assert.equal(longo.body.pronta, false);
   assert.match(longo.body.pontos.join(), /não cabe/);
 });
+
+test('dado de pessoa mal lido no print não derruba a parte 03', async () => {
+  const lido = { ...PARTE3, 'conjuge.nome': 'Paula Teste', 'titular.regime': 'ilegível' };
+  const c = await chamar('conferir_complemento', lido, { soEmBranco: true });
+  assert.equal(c.statusCode, 200);
+  assert.equal(c.body.mudancas.length, 3);
+  assert.deepEqual(c.body.naoLidos, ['1º proponente: regime', '2º proponente: nome']);
+  await chamar('completar_ficha', lido, { confirmadoPor: 'robson', versao: 't1', soEmBranco: true });
+  assert.deepEqual((gravou as any).dados.ajustes[0].campos, ['hora', 'meio', 'destino']);
+  assert.equal((await conferir({ 'conjuge.nome': 'Paula Teste' })).body.code, 'mudanca_invalida');
+});
+
+test('endereço e complemento que só estouram juntos são apontados', async () => {
+  const r = await completar({ 'titular.logradouro': 'Rua ' + 'abcdefgh '.repeat(7), 'titular.complemento': 'Bloco ' + 'abcdefgh '.repeat(7) });
+  assert.equal(r.body.code, 'mudanca_invalida');
+  assert.match(r.body.pontos.join(), /logradouro com complemento/);
+  assert.equal(gravou, null);
+});
+
+test('2º proponente informado pelo cliente não é retirado', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim', 'conjuge.nome': 'Pedro Teste', 'conjuge.profissao': 'Contador' };
+  venda.dados.camposEquipe = ['conjuge.nome'];
+  assert.equal((await completar({ 'conjuge.nome': '' })).body.code, 'declarado_pelo_cliente');
+  assert.equal(gravou, null);
+});

@@ -14,14 +14,14 @@ import { CONFIRMAM, GERAIS, ehFichaAreias, geraisEmBranco, lerFicha, mesmaPessoa
 const DA_IMOBILIARIA = new Set(['torre', 'gerente', 'corretor']);
 const vazio = (v: unknown) => !String(v ?? '').trim();
 /** O suficiente para a pessoa conferir antes do sim, sem o dado completo. */
-function mostrar(k: string, v: unknown) {
+function mostrar(k: string, v: unknown, novo = false) {
   if (vazio(v)) return 'em branco';
   const t = String(v).trim();
   if (k in GERAIS) return visivel(k, t);
   if (/\.(nome|estado|regime)$/.test(k)) return t;
   if (/\.(cpf|whatsapp|telefone)$/.test(k)) return 'final ' + soDigitos(t).slice(k.endsWith('cpf') ? -2 : -4);
   if (k.endsWith('.email')) return t.toLowerCase().replace(/^(.).*(@.*)$/, '$1…$2');
-  return 'preenchido, confira no PDF';
+  return novo ? 'novo dado, confira no PDF depois de gravar' : 'preenchido';
 }
 const erro = (status: number, code: string, error: string, extra: Record<string, unknown> = {}): Resultado =>
   ({ status, corpo: { success: false, code, error, ...extra } });
@@ -61,6 +61,8 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   const avisos: string[] = [];
   if (!temSegundo(atual) && temSegundo(nova)) avisos.push('A proposta passa a ter um 2º proponente, que também vai assinar.');
   if (temSegundo(atual) && !temSegundo(nova)) {
+    const doCliente = atual.confirmacao === 'equipe' ? [] : Object.keys(atual).filter(k => k.startsWith('conjuge.') && !vazio(atual[k]) && !daEquipe.has(k));
+    if (doCliente.length) return erro(409, 'declarado_pelo_cliente', 'O cliente informou dados do 2º proponente: ele não pode ser retirado por aqui.');
     // Sem 2º proponente, o que sobrou dele sairia impresso sem assinatura.
     for (const k of Object.keys(nova)) if (k.startsWith('conjuge.')) { delete nova[k]; mudou.push(k); }
     avisos.push('A proposta deixa de ter 2º proponente: todos os dados dele saem da ficha.');
@@ -77,10 +79,17 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   const faltam = depois.faltam.filter(x => !antes.faltam.includes(x));
   const pontos = depois.pontos.filter(x => !antes.pontos.includes(x));
   if (faltam.length || pontos.length) {
+    // Print de ficha já gravada: um dado de pessoa mal lido não derruba a parte 03 e os outros dados gerais.
+    const gerais = Object.fromEntries(Object.entries(lida.ficha).filter(([k]) => k in GERAIS));
+    if (entrada.soEmBranco === true && mudou.some(k => !(k in GERAIS)) && mudou.some(k => k in GERAIS)) {
+      const r = await completarFicha(vendaId, { ...entrada, ficha: JSON.stringify(gerais) }, por, apenasConferir);
+      if (r.status === 200) r.corpo.naoLidos = [...new Set([...lida.naoLidos, ...mudou.filter(k => !(k in GERAIS)).map(rotulo)])];
+      return r;
+    }
     return erro(400, 'mudanca_invalida', 'A mudança não pode ser gravada: ' + [...faltam.map(x => 'falta ' + x), ...pontos].slice(0, 3).join('; ') + '.', { faltam, pontos });
   }
 
-  const mudancas = mudou.map(k => ({ campo: rotulo(k), antes: mostrar(k, atual[k]), depois: mostrar(k, nova[k]) }));
+  const mudancas = mudou.map(k => ({ campo: rotulo(k), antes: mostrar(k, atual[k]), depois: mostrar(k, nova[k], true) }));
   const emBranco = geraisEmBranco(nova);
   if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, mudancas, avisos, emBranco, naoLidos: lida.naoLidos, versao: v.atualizado_em } };
   const anteriores = Array.isArray(v.dados.ajustes) ? v.dados.ajustes : [];

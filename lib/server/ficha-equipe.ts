@@ -39,7 +39,13 @@ export const rotulo = (k: string) => GERAIS[k] ?? (k === 'unidade' ? k : (k.star
 /** Campos cujo texto não entra na linha do formulário original. Só os nomes: o texto não volta na resposta. */
 export function naoCabem(f: Record<string, string>): string[] {
   if (!('problemas' in pdfAreias(f))) return [];
-  return Object.keys(f).filter(k => CAMPOS.has(k) && 'problemas' in pdfAreias({ [k]: f[k] })).map(rotulo);
+  const ruins = Object.keys(f).filter(k => CAMPOS.has(k) && 'problemas' in pdfAreias({ [k]: f[k] })).map(rotulo);
+  // Endereço e complemento dividem a mesma linha: podem caber sozinhos e não caber juntos.
+  for (const p of ['titular.', 'conjuge.']) {
+    const [l, c] = [p + 'logradouro', p + 'complemento'];
+    if (f[l] && f[c] && !ruins.includes(rotulo(l)) && !ruins.includes(rotulo(c)) && 'problemas' in pdfAreias({ [l]: f[l], [c]: f[c] })) ruins.push(rotulo(l) + ' com complemento');
+  }
+  return ruins.length ? ruins : ['ficha'];
 }
 /** Dados gerais sem preencher, para a equipe não descobrir a falta só no PDF. */
 export const geraisEmBranco = (f: Record<string, unknown>) =>
@@ -74,6 +80,7 @@ export function lerFicha(texto: unknown, { vazios = false, tolerante = false } =
     if (k.endsWith('.nascimento')) ficha[k] = dataIso(t);
     else if (k.endsWith('.regime')) {
       const r = REGIMES.find(x => semAcento(x) === semAcento(t) || semAcento(x).startsWith(semAcento(t)));
+      if (!r && tolerante) { naoLidos.push(rotulo(k)); continue; }
       if (!r) return { erro: 'Regime de comunhão desconhecido. Use: ' + REGIMES.join(', ') + '.' };
       ficha[k] = r;
     } else if (k in APELIDOS) {
