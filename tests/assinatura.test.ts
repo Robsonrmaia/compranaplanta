@@ -24,8 +24,10 @@ const novaLinha = (extra: any = {}) => ({ id: V1, status: 'enviada', atualizado_
   eliminacao_iniciada_em: null, dados_removidos_em: null, dados: { areias: { ...ficha } }, ...extra });
 const fake = criarFake(({ tabela, ops }) => {
   if (tabela !== 'compra_vendas') return { data: null, error: { message: 'inesperado' } };
-  const valor = (c: string) => c === 'dados->assinatura->>documento' ? linha.dados?.assinatura?.documento : linha[c];
-  const bate = !!linha && ops.filter(o => o.op === 'eq').every(o => valor(o.args[0]) === o.args[1])
+  const contem = (a: any, b: any): boolean => Array.isArray(b) ? Array.isArray(a) && b.every(x => a.includes(x))
+    : b && typeof b === 'object' ? !!a && Object.entries(b).every(([k, x]) => contem(a[k], x)) : a === b;
+  const bate = !!linha && ops.filter(o => o.op === 'eq').every(o => linha[o.args[0]] === o.args[1])
+    && ops.filter(o => o.op === 'contains').every(o => contem(linha[o.args[0]], o.args[1]))
     && ops.filter(o => o.op === 'is').every(o => linha[o.args[0]] === o.args[1]);
   const upd = ops.find(o => o.op === 'update');
   if (upd) {
@@ -44,6 +46,8 @@ const { default: iris } = await import('../api/iris.js');
 let envios: any[] = []; let respostaN8n = { ok: true, status: 200 };
 const fetchOriginal = globalThis.fetch;
 beforeEach(() => {
+  // Na Vercel os testes rodam com as variáveis reais: cada teste liga só o que usa.
+  for (const k of ['COMPRA_AVISO_URL', 'COMPRA_AVISO_TOKEN', 'COMPRA_CLICKSIGN_HMAC']) delete process.env[k];
   linha = novaLinha(); envios = []; respostaN8n = { ok: true, status: 200 };
   process.env.COMPRA_ASSINATURA_URL = 'https://n8n.exemplo.test/webhook/compra-proposta-clicksign-v1';
   process.env.COMPRA_ASSINATURA_TOKEN = TOKEN; process.env.COMPRA_IRIS_TOKEN = IRIS;
@@ -327,10 +331,10 @@ test('celular fixo, nome sem sobrenome e ano errado da proposta impedem o envio'
 const { default: clicksign } = await import('../api/clicksign.js');
 const { createHmac } = await import('node:crypto');
 const HMAC = 'segredo-hmac-de-teste-123456';
-const avisar = async (evento: string, { doc = DOC, segredo = HMAC, corpo = undefined as string | undefined, adulterar = '' } = {}) => {
+const avisar = async (evento: string, { doc = DOC, segredo = HMAC, corpo = undefined as string | undefined, adulterar = '', assinantes = 2 } = {}) => {
   process.env.COMPRA_CLICKSIGN_HMAC ??= HMAC;
   process.env.COMPRA_AVISO_URL = 'https://n8n.exemplo.test/webhook/aviso'; process.env.COMPRA_AVISO_TOKEN = 'aviso-' + 'a'.repeat(40);
-  const texto = corpo ?? JSON.stringify({ event: { name: evento, occurred_at: '2026-12-24T09:00:00-03:00' }, document: { key: doc, signers: [{ name: 'Paula Teste Lima' }] } }, null, 1);
+  const texto = corpo ?? JSON.stringify({ event: { name: evento, occurred_at: '2026-12-24T09:00:00-03:00' }, document: { key: doc, signers: Array.from({ length: assinantes }, () => ({ name: 'Paula Teste Lima' })) } }, null, 1);
   const fluxo: any = (async function* () { yield Buffer.from(texto.slice(0, 20)); yield Buffer.from(texto.slice(20) + adulterar); })();
   fluxo.method = 'POST'; fluxo.headers = { host: 'compranaplanta.vercel.app', 'x-forwarded-proto': 'https', 'content-hmac': 'sha256=' + createHmac('sha256', segredo).update(texto).digest('hex') };
   const res = fakeRes(); await clicksign(fluxo, res); return res;
@@ -419,4 +423,40 @@ test('falha no meio do envio avisa a equipe uma vez; aviso com defeito não muda
   assert.match(envios[0].corpo.texto, /parou no meio/);
   await voltar({ vendaId: V1, tentativa: V1, etapa: 'falhou', erro: 'CLICKSIGN' });
   assert.equal(envios.length, 1);
+});
+
+test('ClickSign: recusa repetida depois do cancelamento não prende a venda', async () => {
+  linha = enviada(); respostaN8n = { ok: false, status: 500 };
+  assert.equal((await avisar('refusal')).statusCode, 503);
+  respostaN8n = { ok: true, status: 200 };
+  await avisar('cancel');
+  assert.equal((await avisar('refusal')).statusCode, 200);
+  assert.equal(linha.dados.assinatura.ocorrencia.tipo, 'cancel');
+  assert.match(String((await lib.aprovarAssinatura(V1, 'painel', req())).corpo.error), /encerrado no ClickSign/);
+  assert.equal((await lib.liberarAssinatura(V1)).status, 200);
+});
+
+test('ClickSign: documento antigo assinado depois de um novo envio avisa uma vez e não muda o atual', async () => {
+  linha = enviada(); await avisar('deadline'); await lib.liberarAssinatura(V1); await lib.aprovarAssinatura(V1, 'painel', req());
+  assert.deepEqual(linha.dados.assinatura.anteriores, [DOC]);
+  envios = [];
+  assert.equal((await avisar('auto_close')).statusCode, 200);
+  assert.equal(linha.dados.assinatura.estado, 'enviando');
+  assert.match(envios[0].corpo.texto, /ANTERIOR/);
+  assert.equal((await avisar('auto_close')).body.ignorado, true);
+  assert.equal(envios.length, 1);
+});
+
+test('ClickSign: documento com signatário faltando não vira assinada', async () => {
+  linha = enviada({ estado: 'falhou', falhouEm: 'documento' });
+  await avisar('auto_close', { assinantes: 1 });
+  assert.equal(linha.dados.assinatura.estado, 'falhou');
+  assert.match(envios[0].corpo.texto, /pode faltar alguém/);
+});
+
+test('assinada depois de liberar: sem botão de novo envio e com a mensagem certa', async () => {
+  linha = enviada({ liberadaEm: '2026-12-21T12:00:00Z', estado: 'falhou', falhouEm: 'documento' });
+  await avisar('auto_close');
+  assert.equal((lib.situacaoAssinatura(linha.dados.assinatura) as any).liberada, false);
+  assert.match(String((await lib.aprovarAssinatura(V1, 'painel', req())).corpo.error), /já foi assinada/);
 });

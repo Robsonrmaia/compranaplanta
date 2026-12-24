@@ -20,7 +20,7 @@ const dataBr = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reve
 const quando = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 const OCORRENCIAS = {
-  refusal: 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign.',
+  refusal: 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign. Para reenviar, cancele o documento lá.',
   deadline: 'O prazo de assinatura terminou. Confira no ClickSign quem assinou: pode faltar alguém.',
   cancel: 'O documento foi cancelado no ClickSign.',
   close: 'O documento foi encerrado manualmente no ClickSign. Confira lá quem assinou.',

@@ -7,7 +7,7 @@ import { avisarAssinatura } from '../lib/server/aviso-ficha.js';
  * Avisos do ClickSign (webhook da conta), conferidos pelo cabeçalho Content-Hmac com COMPRA_CLICKSIGN_HMAC.
  * O webhook vale para a conta inteira: documento que não é do Compra na Planta recebe 200 e é ignorado.
  * Sem 2xx, o ClickSign repete por até um dia; por isso falha no banco ou no aviso à equipe responde 503.
- * Do corpo, só saem o nome do evento e a chave do documento; os dados dos signatários não são lidos nem registrados.
+ * Do corpo, só saem o nome do evento, a chave do documento e a quantidade de signatários; os dados dos signatários não são lidos nem registrados.
  */
 export const config = { api: { bodyParser: false } };
 const LIMITE = 1024 * 1024;
@@ -40,11 +40,12 @@ export default async function handler(req: any, res: any) {
     const evento = corpo?.event?.name, documento = corpo?.document?.key;
     if (!EVENTOS.has(evento) || typeof documento !== 'string' || !/^[0-9a-f-]{36}$/i.test(documento)) return res.status(200).json({ success: true, ignorado: true });
     const quando = Date.parse(corpo.event.occurred_at);
-    const v = await registrarClicksign(documento.toLowerCase(), evento as EventoClicksign, new Date(Number.isNaN(quando) ? Date.now() : quando).toISOString());
-    if (!v) return res.status(200).json({ success: true, ignorado: true });
+    const assinantes = Array.isArray(corpo.document.signers) ? corpo.document.signers.length : undefined;
+    const r = await registrarClicksign(documento.toLowerCase(), evento as EventoClicksign, new Date(Number.isNaN(quando) ? Date.now() : quando).toISOString(), assinantes);
+    if (!r) return res.status(200).json({ success: true, ignorado: true });
     // O ClickSign espera 5 segundos.
-    if (!(await avisarAssinatura(evento, v, req, 3000))) return res.status(503).json({ success: false });
-    await marcarAvisado(v.id, documento.toLowerCase(), evento as EventoClicksign);
+    if (!(await avisarAssinatura(r.aviso, r.venda, req, 3000))) return res.status(503).json({ success: false });
+    await marcarAvisado(r.venda.id, r.marca);
     return res.status(200).json({ success: true });
   } catch (e) {
     const diagnostico = logErro('clicksign', e);
