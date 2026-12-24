@@ -297,9 +297,13 @@ export async function registrarClicksign(documento: string, evento: EventoClicks
       return antiga && !antiga.dados.assinatura.avisados?.includes(marca) ? { venda: antiga, aviso: 'antigo', marca } : null;
     }
     const total = signatariosAreias(v.dados.areias ?? {}).length;
-    const efetivo: EventoClicksign = evento === 'auto_close' && assinantes !== undefined && assinantes < total ? 'close' : evento;
-    if (a.avisados?.includes(efetivo) || (a.estado === 'assinada' && efetivo !== 'auto_close')) return null;
-    const saida = { venda: v, aviso: efetivo, marca: efetivo };
+    // Em "enviada" o n8n já conferiu a quantidade antes de pedir as assinaturas; lista vazia não diz nada.
+    const incompleto = evento === 'auto_close' && !['enviada', 'assinada'].includes(a.estado) && !!assinantes && assinantes < total;
+    const efetivo: EventoClicksign = incompleto ? 'close' : evento;
+    // A marca leva a chave do documento: a de um envio não silencia o seguinte.
+    const marca = efetivo + ':' + documento;
+    if (a.avisados?.includes(marca) || (a.estado === 'assinada' && efetivo !== 'auto_close')) return null;
+    const saida = { venda: v, aviso: efetivo, marca };
     // Uma recusa repetida ou atrasada não reabre um documento que já foi encerrado.
     if (efetivo === 'auto_close' ? a.estado === 'assinada' : a.ocorrencia?.tipo === efetivo || (efetivo === 'refusal' && encerrada(a))) return saida;
     const nova: Assinatura = { ...a, atualizadaEm: new Date().toISOString(),

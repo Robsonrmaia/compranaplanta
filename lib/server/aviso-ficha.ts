@@ -55,7 +55,7 @@ const TEXTOS_ASSINATURA = {
   refusal: ['⚠️ Assinatura recusada: Areias do Sul', 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign e fale com o cliente. Para reenviar, cancele o documento lá.'],
   deadline: ['⚠️ Prazo de assinatura encerrado: Areias do Sul', 'Confira no ClickSign quem assinou: pode faltar alguém.'],
   cancel: ['⚠️ Documento cancelado no ClickSign: Areias do Sul', 'A proposta não será mais assinada por este documento.'],
-  close: ['⚠️ Documento encerrado manualmente no ClickSign: Areias do Sul', 'Confira lá quem assinou: pode faltar alguém.'],
+  close: ['⚠️ Documento encerrado no ClickSign sem confirmar todas as assinaturas: Areias do Sul', 'Confira lá quem assinou: pode faltar alguém.'],
   antigo: ['⚠️ Um documento ANTERIOR desta proposta foi assinado: Areias do Sul', 'Já existe um envio mais novo. Confira os dois no ClickSign e cancele o que não vale.'],
   falhou: ['⚠️ O envio para assinatura parou no meio: Areias do Sul', 'Confira no ClickSign antes de tentar de novo: o documento pode já existir lá.'],
 } as const;

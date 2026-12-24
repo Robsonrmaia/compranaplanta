@@ -460,3 +460,18 @@ test('assinada depois de liberar: sem botão de novo envio e com a mensagem cert
   assert.equal((lib.situacaoAssinatura(linha.dados.assinatura) as any).liberada, false);
   assert.match(String((await lib.aprovarAssinatura(V1, 'painel', req())).corpo.error), /já foi assinada/);
 });
+
+test('ClickSign: lista de signatários vazia não impede marcar assinada', async () => {
+  linha = enviada();
+  await avisar('auto_close', { assinantes: 0 });
+  assert.equal(linha.dados.assinatura.estado, 'assinada');
+});
+
+test('ClickSign: a marca de aviso de um envio não silencia o documento seguinte', async () => {
+  const DOC2 = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  linha = enviada({ documento: DOC2, anteriores: [DOC], avisados: ['cancel:' + DOC] });
+  assert.equal((await avisar('cancel', { doc: DOC2 })).body.ignorado, undefined);
+  assert.equal(linha.dados.assinatura.ocorrencia.tipo, 'cancel');
+  assert.equal(envios.length, 1);
+  assert.equal((await lib.liberarAssinatura(V1)).status, 200);
+});

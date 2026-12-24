@@ -23,7 +23,7 @@ const OCORRENCIAS = {
   refusal: 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign. Para reenviar, cancele o documento lá.',
   deadline: 'O prazo de assinatura terminou. Confira no ClickSign quem assinou: pode faltar alguém.',
   cancel: 'O documento foi cancelado no ClickSign.',
-  close: 'O documento foi encerrado manualmente no ClickSign. Confira lá quem assinou.',
+  close: 'O documento foi encerrado no ClickSign sem confirmar todas as assinaturas. Confira lá quem assinou.',
 };
 
 export function textoSituacao(a: SituacaoAssinatura): string {
