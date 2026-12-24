@@ -57,7 +57,10 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   // Nome do 2º proponente vazio é o pedido para retirá-lo, mesmo que só haja dados soltos dele.
   const retirar = lida.ficha['conjuge.nome'] === '' && temSegundo(atual) && !casalAreias(lida.ficha['titular.estado'] ?? atual['titular.estado']);
   const mudou = Object.keys(lida.ficha).filter(k => lida.ficha[k] !== String(atual[k] ?? '').trim() && (entrada.soEmBranco !== true || vazio(atual[k])));
-  if (!mudou.length && !retirar) return erro(409, 'nada_mudou', 'A ficha já está com esses dados.', { naoLidos: lida.naoLidos });
+  if (lida.ficha['conjuge.nome'] === '' && temSegundo(atual) && !retirar) {
+    return erro(409, 'casal', 'Titular casado(a) ou em união estável precisa do 2º proponente na ficha. Se o estado civil estiver errado, corrija-o junto.');
+  }
+  if (!mudou.length && !retirar) return erro(409, 'nada_mudou', 'A ficha já está com esses dados.', { naoLidos: lida.naoLidos, avisos: avisosPrint });
   const daEquipe = new Set<string>(Array.isArray(v.dados.camposEquipe) ? v.dados.camposEquipe : []);
   const autorizado = entrada.clienteAutorizou === true;
   if (atual.confirmacao !== 'equipe' && !autorizado) {
@@ -91,6 +94,8 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
     const gerais = Object.fromEntries(Object.entries(lida.ficha).filter(([k]) => k in GERAIS));
     if (entrada.soEmBranco === true && mudou.some(k => !(k in GERAIS)) && mudou.some(k => k in GERAIS)) {
       const r = await completarFicha(vendaId, { ...entrada, ficha: JSON.stringify(gerais) }, por, apenasConferir);
+      // A segunda leitura não leva a unidade: o aviso dela vem daqui.
+      if (avisosPrint.length) r.corpo.avisos = [...avisosPrint, ...((r.corpo.avisos as string[] | undefined) ?? [])];
       if (r.status === 200) r.corpo.naoLidos = [...new Set([...lida.naoLidos, ...mudou.filter(k => !(k in GERAIS)).map(rotulo)])];
       return r;
     }

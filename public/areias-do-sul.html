@@ -588,7 +588,11 @@ $('send').onclick=async()=>{
   if(!r.ok||result.success!==true){
    if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
    if(result.code==='dados_incoerentes'&&Array.isArray(result.pontos)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.pontos.map(x=>x&&x.campo&&field(x.campo)?{name:x.campo,rotulo:String(x.texto||'')}:String(x?.texto||'')),'corrigir');return}
-   if(result.code==='ja_recebida'){msg.textContent=result.error;return}
+   if(result.code==='ja_recebida'){
+    // A primeira resposta se perdeu. Sem PDF: o que está na tela pode não ser o que foi gravado.
+    access=null;$('link').value=$('code').value='';try{sessionStorage.removeItem('areias-convite')}catch{}apagarRascunho();freeze();
+    $('pendente').hidden=true;$('pendente').style.display='none';$('ajuda').hidden=true;
+    msg.textContent=$('notice').textContent=result.error;$('notice').scrollIntoView({block:'center'});return}
    if(result.code==='convite_indisponivel'){
     // Link vencido ou trocado no meio do preenchimento: aceita o link novo aqui mesmo, sem perder a ficha.
     access=null;$('link').value=$('code').value='';$('access').hidden=false;
@@ -963,6 +967,8 @@ form.addEventListener('input',()=>{if(folha.on)puxar()});
    feitos.push(nome);el.classList.add('ia-preenchido');setTimeout(()=>el.classList.remove('ia-preenchido'),2500)
   }
   totals();puxar();saudar();
+  // Preencher por script não dispara 'input': sem isto, recarregar perderia o que veio da conversa.
+  if(feitos.length){mexeu=true;guardarRascunho()}
   return {feitos,recusados}
  }
 

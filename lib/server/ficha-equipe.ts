@@ -77,10 +77,11 @@ export function mesmaPessoa(venda: unknown, ficha: unknown) {
   return a.length > 0 && a[0] === b[0] && a.every(p => b.includes(p));
 }
 
-/** Aviso quando o papel mostra uma unidade cujo número não aparece na unidade da venda. */
+/** Aviso quando nenhum número da unidade do papel aparece na da venda ("Bloco 2 - 304 · detalhes": só antes do "·"). */
 export function outraUnidade(doPapel: unknown, daVenda: unknown): string[] {
   const numeros = (x: unknown): string[] => String(x ?? '').match(/\d+/g) ?? [];
-  const venda = numeros(daVenda)[0], papel = numeros(doPapel);
+  // Bloco ou torre pode vir antes ou depois: o número da unidade é o maior.
+  const venda = numeros(String(daVenda ?? '').split('·')[0]).sort((a, b) => Number(b) - Number(a))[0], papel = numeros(doPapel);
   return venda && papel.length && !papel.includes(venda)
     ? [`O print mostra a unidade ${String(doPapel).slice(0, 30)}, mas a venda é da ${daVenda}. Confira se é a ficha certa.`] : [];
 }

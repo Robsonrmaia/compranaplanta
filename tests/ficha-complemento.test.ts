@@ -21,7 +21,7 @@ const fake = criarFake(({ ops }) => {
 const mod = await import('../lib/server/supabase.js');
 (mod as any).__definirParaTestes(fake);
 const { default: handler } = await import('../api/iris.js');
-const { lerFicha } = await import('../lib/server/ficha-equipe.js');
+const { lerFicha, outraUnidade } = await import('../lib/server/ficha-equipe.js');
 
 beforeEach(() => {
   process.env.COMPRA_IRIS_TOKEN = CHAVE; process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO;
@@ -238,4 +238,24 @@ test('correção autorizada não vira dado da equipe: a próxima também precisa
   await completar({ 'titular.rg': '1' }, 'robson', { clienteAutorizou: true });
   venda.dados = (gravou as any).dados;
   assert.equal((await completar({ 'titular.rg': '2' })).body.code, 'declarado_pelo_cliente');
+});
+
+test('aviso de outra unidade: bloco no rótulo não engana, e não some na segunda leitura nem sem novidade', async () => {
+  assert.deepEqual(outraUnidade('304', 'Bloco 2 - 304 · 60 m²'), []);
+  assert.deepEqual(outraUnidade('Torre 1 ap 304', '304 - Torre 2'), []);
+  assert.equal(outraUnidade('Bloco 2 - 305', 'Bloco 2 - 304').length, 1);
+  venda.dados.areias = { ...base, confirmacao: 'equipe' }; delete venda.dados.areias['titular.whatsapp'];
+  const r = await chamar('conferir_complemento', { ...PARTE3, unidade: 'Apto 999', 'titular.whatsapp': '73 3333-1000' }, { soEmBranco: true });
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body.avisos[0], /unidade Apto 999/);
+  const n = await chamar('conferir_complemento', { corretor: base.corretor, unidade: 'Apto 999' }, { soEmBranco: true });
+  assert.equal(n.body.code, 'nada_mudou');
+  assert.match(n.body.avisos[0], /unidade Apto 999/);
+});
+
+test('titular casado: retirar o 2º proponente explica o motivo', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'equipe', 'titular.estado': 'Casada', 'titular.regime': 'Comunhão parcial', 'conjuge.nacionalidade': 'Brasileira' };
+  const r = await completar({ 'conjuge.nome': '' });
+  assert.equal(r.body.code, 'casal');
+  assert.match(r.body.error, /precisa do 2º proponente/);
 });
