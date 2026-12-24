@@ -14,7 +14,7 @@ const fake = criarFake(
     assert.equal(tabela, 'compra_vendas');
     assert.ok(ops.some(o => o.args[0] === 'compra_convites.token_hash' && o.args[1] === hashConvite(TOKEN, '01234567')));
     assert.ok(ops.some(o => o.args[0] === 'compra_convites.revogado_em' && o.op === 'is'));
-    return { data: { cliente_nome: 'Mariana Souza', cliente_whatsapp: '5573900000001',
+    return { data: { id: '44444444-4444-4444-4444-444444444444', cliente_nome: 'Mariana Souza', cliente_whatsapp: '5573900000001',
       inicio: { versao: 1, email: 'm@example.com', cpf: 'privado', renda: 'privado' } }, error: null };
   },
   (_n, args) => (rpcErro ? { data: null, error: rpcErro } : {
@@ -39,7 +39,9 @@ test('token certo abre o convite e devolve só o resumo autorizado', async () =>
   const res = fakeRes();
   await handler(req(TOKEN), res);
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(Object.keys(res.body.convite).sort(), ['clienteNome', 'empreendimento', 'expiraEm', 'inicio', 'jaEnviado', 'unidade']);
+  assert.deepEqual(Object.keys(res.body.convite).sort(), ['clienteNome', 'empreendimento', 'expiraEm', 'inicio', 'jaEnviado', 'rascunho', 'unidade']);
+  assert.match(res.body.convite.rascunho, /^[a-f0-9]{32}$/);
+  assert.ok(!JSON.stringify(res.body).includes('44444444'));
   assert.equal(res.body.convite.clienteNome, 'Mariana');
   assert.equal(res.body.convite.empreendimento, 'Areias do Sul');
   assert.equal(res.headers['cache-control'], 'no-store');

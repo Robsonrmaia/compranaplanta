@@ -164,16 +164,23 @@ export const mesmoNome = (a: string, b: string) => semAcento(a).replace(/\s+/g, 
 // Só após a RPC validar código e convite. Repete a verificação de vínculo e estado
 // na própria consulta. Nunca consulta o CRM nem devolve todo o JSON ao comprador.
 export async function lerInicio(hash: string) {
+  return (await lerConvite(hash)).inicio;
+}
+
+/** Início da ficha e um código opaco da venda: o rascunho do navegador é dela, mesmo que o link seja trocado. */
+export async function lerConvite(hash: string) {
   const { data, error } = await getServerSupabase().from('compra_vendas')
-    .select('cliente_nome,cliente_whatsapp,inicio:dados->inicio,compra_convites!inner(id)')
+    .select('id,cliente_nome,cliente_whatsapp,inicio:dados->inicio,compra_convites!inner(id)')
     .eq('compra_convites.token_hash', hash).is('compra_convites.revogado_em', null)
     .gt('compra_convites.expira_em', new Date().toISOString()).eq('status', 'aguardando_cliente')
     .is('eliminacao_iniciada_em', null).is('dados_removidos_em', null).maybeSingle();
+  const segredo = process.env.COMPRA_CONVITE_SECRET?.trim();
+  const rascunho = !error && data?.id && segredo ? createHmac('sha256', segredo).update('rascunho|' + data.id).digest('hex').slice(0, 32) : undefined;
   const inicio = data?.inicio;
-  if (error || !inicio || typeof inicio !== 'object' || Array.isArray(inicio) || (inicio.versao !== 1 && inicio.versao !== 2)) return undefined;
+  if (error || !inicio || typeof inicio !== 'object' || Array.isArray(inicio) || (inicio.versao !== 1 && inicio.versao !== 2)) return { rascunho };
   const base = { nome: nomeCliente(data.cliente_nome) || '', whatsapp: whatsappBr(data.cliente_whatsapp) || '', ...complementos(inicio) };
   // Versão 2: dados de um cadastro anterior, guardados com a autorização registrada pela equipe.
-  if (inicio.versao !== 2 || !inicio.cadastro || typeof inicio.cadastro !== 'object') return base;
+  if (inicio.versao !== 2 || !inicio.cadastro || typeof inicio.cadastro !== 'object') return { rascunho, inicio: base };
   const x = limparExtras(inicio.cadastro);
-  return temExtras(x) ? { ...base, ...x, cadastroAnterior: true as const } : base;
+  return { rascunho, inicio: temExtras(x) ? { ...base, ...x, cadastroAnterior: true as const } : base };
 }

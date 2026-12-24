@@ -4,6 +4,7 @@ import { ehUuid } from './vendas.js';
 import { lerVenda, type Resultado } from './assinatura.js';
 import { fichaCompleta } from './areias-valores.js';
 import { pdfAreias } from './areias-pdf.js';
+import { naoCabem } from './areias-campos.js';
 
 const PEDEM = new Set(['gisele', 'robson']);
 
@@ -16,6 +17,6 @@ export async function pdfDaFicha(vendaId: unknown, pedidoPor: unknown): Promise<
   if (!ficha) return { status: 409, corpo: { success: false, code: 'sem_ficha', error: 'Esta venda ainda não tem ficha recebida.' } };
   const r = pdfAreias(ficha);
   // Os problemas citam trechos da ficha: não voltam na resposta.
-  if (!('pdf' in r)) return { status: 409, corpo: { success: false, code: 'pdf_nao_montado', error: 'O PDF não pôde ser montado: há um texto que não cabe no formulário. Confira no painel.' } };
+  if (!('pdf' in r)) return { status: 409, corpo: { success: false, code: 'pdf_nao_montado', error: 'O PDF não pôde ser montado. ' + naoCabem(ficha).join('; ') + '.' } };
   return { status: 200, corpo: { success: true, pdf: r.pdf.toString('base64'), unidade: v.unidade_rotulo || null, valoresDefinidos: Boolean(v.dados?.valores?.campos) } };
 }

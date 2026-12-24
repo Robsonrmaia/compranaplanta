@@ -19,6 +19,7 @@ export type RespostaConvite = {
   empreendimento: string;
   unidade: string | null;
   expiraEm: string;
+  rascunho?: string;
   jaEnviado: boolean;
 };
 
@@ -30,6 +31,7 @@ export const dadosDoConvite = (c: RespostaConvite): DadosConvite => ({
   empreendimento: c.empreendimento,
   unidade: c.unidade || undefined,
   expiraEm: c.expiraEm,
+  ...(typeof c.rascunho === 'string' && { rascunho: c.rascunho }),
 });
 
 export type ResultadoAbertura =

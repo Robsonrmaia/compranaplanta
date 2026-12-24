@@ -5,16 +5,17 @@ import { logErro } from '../lib/server/log.js';
 import { obterLimiteStore } from '../lib/server/limite.js';
 import { situacaoConvite } from '../lib/server/convites.js';
 import { normalizarEmpreendimento } from '../lib/server/empreendimentos.js';
-import { ehUuid } from '../lib/server/vendas.js';
+import { ehUuid, whatsappBr } from '../lib/server/vendas.js';
 import { buscarCadastros, filtroBusca, referenciaCadastro, resumoExtras } from '../lib/server/cadastros.js';
 import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
 import { totalProposta } from '../lib/server/aviso-ficha.js';
 import { origemEsperada } from '../lib/server/session.js';
-import { criar } from './vendas.js';
+import { criar, gerarNovoLink } from './vendas.js';
 import { aprovarAssinatura, definirValores, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 import { fichaCompleta } from '../lib/server/areias-valores.js';
 import { completarFicha } from '../lib/server/ficha-complemento.js';
-import { fichaPelaEquipe, geraisEmBranco } from '../lib/server/ficha-equipe.js';
+import { geraisEmBranco, opcionaisEmBranco } from '../lib/server/areias-campos.js';
+import { fichaPelaEquipe } from '../lib/server/ficha-equipe.js';
 import { pdfDaFicha } from '../lib/server/ficha-pdf.js';
 import { mensagemConvite } from '../src/convite/mensagem.js';
 
@@ -32,20 +33,22 @@ const ACOES: Record<string, readonly string[]> = {
   ficha: ['action', 'vendaId'],
   buscar_cadastro: ['action', 'termo'],
   previa_assinatura: ['action', 'vendaId'],
-  aprovar_assinatura: ['action', 'vendaId', 'confirmadoPor'],
+  aprovar_assinatura: ['action', 'vendaId', 'versao', 'confirmadoPor'],
   // Valores da proposta (parte 04): conferir mostra o resumo sem gravar; gravar exige confirmadoPor.
-  conferir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs'],
-  definir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs', 'confirmadoPor'],
+  conferir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs', 'manter', 'remover'],
+  definir_valores: ['action', 'vendaId', 'plano', 'dia', 'obs', 'manter', 'remover', 'versao', 'confirmadoPor'],
   // Ficha que o cliente preencheu fora do link (PDF, papel): conferir não grava; registrar exige confirmadoPor.
   conferir_ficha: ['action', 'vendaId', 'ficha'],
   registrar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
   // Completar ou corrigir uma ficha já recebida, antes da assinatura: conferir não grava.
-  conferir_complemento: ['action', 'vendaId', 'ficha', 'soEmBranco'],
-  completar_ficha: ['action', 'vendaId', 'ficha', 'soEmBranco', 'versao', 'confirmadoPor'],
+  conferir_complemento: ['action', 'vendaId', 'ficha', 'soEmBranco', 'clienteAutorizou'],
+  completar_ficha: ['action', 'vendaId', 'ficha', 'soEmBranco', 'clienteAutorizou', 'versao', 'confirmadoPor'],
   // PDF da ficha completa: só a pedido da Gisele ou do Robson.
   pdf_ficha: ['action', 'vendaId', 'pedidoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
-    'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'confirmadoPor'],
+    'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado', 'novaVenda', 'confirmadoPor'],
+  // Novo link para uma venda que já existe; o link anterior deixa de valer.
+  novo_link: ['action', 'vendaId', 'validadeDias', 'confirmadoPor'],
 };
 
 const sha = (v: string) => createHash('sha256').update(v).digest();
@@ -64,7 +67,7 @@ function resumoVenda(req: any, v: any) {
   return {
     vendaId: v.id, cliente: primeiroNome(v.cliente_nome), unidade: v.unidade_rotulo || null, status: v.status,
     criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, fichaPelaEquipe: v.origem?.meio === 'equipe', convite: situacaoConvite(v.compra_convites),
-    ...(areias && { pendencias: pendenciasAreias(areias), emBranco: geraisEmBranco(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
+    ...(areias && { pendencias: pendenciasAreias(areias), emBranco: geraisEmBranco(areias), opcionaisEmBranco: opcionaisEmBranco(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
       valoresDefinidos: Boolean(v.valores?.campos), valoresPor: v.valores?.definidosPor || null }),
     assinatura: situacaoAssinatura(v.assinatura),
     painel: v.enviada_em ? painel(req, v.id) : null,
@@ -85,6 +88,19 @@ async function nomesDaVenda(db: any, lancamentoId: unknown, unidadeId: unknown) 
     }
   } catch { /* segue sem os nomes */ }
   return alvo;
+}
+
+/** Resposta que, com link novo, leva também a mensagem pronta para a equipe encaminhar ao cliente. */
+function comMensagem(res: any, alvo: { clienteNome: string; empreendimento: string; unidade: string | null }) {
+  const saida = {
+    codigo: 200,
+    status(c: number) { saida.codigo = c; return saida; },
+    json(r: any) {
+      const pronta = r?.success === true && typeof r.link === 'string' && typeof r.codigo === 'string';
+      return res.status(saida.codigo).json(pronta ? { ...r, mensagem: mensagemConvite({ ...alvo, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm }) } : r);
+    },
+  };
+  return saida;
 }
 
 async function handler(req: any, res: any) {
@@ -149,7 +165,7 @@ async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: 'Mostre o resumo dos valores, peça a confirmação e informe confirmadoPor.' });
       }
       if (gravar) console.info(JSON.stringify({ ctx: 'iris definir valores', confirmadoPor: b.confirmadoPor }));
-      const r = await definirValores(b.vendaId, { plano: b.plano, dia: b.dia, obs: b.obs }, gravar ? b.confirmadoPor : '', !gravar);
+      const r = await definirValores(b.vendaId, { plano: b.plano, dia: b.dia, obs: b.obs, manter: b.manter, remover: b.remover, versao: b.versao }, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo);
     }
     if (b.action === 'conferir_ficha' || b.action === 'registrar_ficha') {
@@ -169,7 +185,7 @@ async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: 'Mostre as mudanças, peça a confirmação e informe confirmadoPor.' });
       }
       if (gravar) console.info(JSON.stringify({ ctx: 'iris completar ficha', confirmadoPor: b.confirmadoPor, vendaId: b.vendaId }));
-      const r = await completarFicha(b.vendaId, { ficha: b.ficha, soEmBranco: b.soEmBranco, versao: b.versao }, gravar ? b.confirmadoPor : '', !gravar);
+      const r = await completarFicha(b.vendaId, { ficha: b.ficha, soEmBranco: b.soEmBranco, clienteAutorizou: b.clienteAutorizou, versao: b.versao }, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
     }
     if (b.action === 'pdf_ficha') {
@@ -189,28 +205,40 @@ async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: 'Mostre a prévia à Gisele, peça a confirmação e informe confirmadoPor.' });
       }
       console.info(JSON.stringify({ ctx: 'iris aprovar assinatura', confirmadoPor: b.confirmadoPor }));
-      const r = await aprovarAssinatura(b.vendaId, b.confirmadoPor, { method: req.method, headers: req.headers });
+      if (typeof b.versao !== 'string') return res.status(400).json({ success: false, code: 'sem_previa', error: 'Mostre a prévia antes e informe a versão dela.' });
+      const r = await aprovarAssinatura(b.vendaId, b.confirmadoPor, { method: req.method, headers: req.headers }, b.versao);
       return res.status(r.status).json(r.corpo);
     }
-    // criar_convite
+    // criar_convite e novo_link
     if (b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {
       return res.status(400).json({ success: false, error: 'Peça a confirmação da Gisele ou do Robson e informe confirmadoPor.' });
     }
-    const { confirmadoPor, action: _a, ...resto } = b;
+    if (b.action === 'novo_link') {
+      if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+      const v = await db.from('compra_vendas').select('id, status, cliente_nome, unidade_rotulo, empreendimento_nome').eq('id', b.vendaId).is('eliminacao_iniciada_em', null).maybeSingle();
+      if (v.error) throw v.error;
+      if (!v.data) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
+      if (v.data.status !== 'aguardando_cliente') return res.status(409).json({ success: false, error: 'A ficha desta venda já foi recebida: não precisa de link novo.' });
+      console.info(JSON.stringify({ ctx: 'iris novo link', confirmadoPor: b.confirmadoPor, vendaId: b.vendaId }));
+      return gerarNovoLink({ method: req.method, headers: req.headers, body: { action: 'novo_link', vendaId: b.vendaId, ...(b.validadeDias !== undefined ? { validadeDias: b.validadeDias } : {}) } },
+        comMensagem(res, { clienteNome: v.data.cliente_nome, empreendimento: v.data.empreendimento_nome, unidade: v.data.unidade_rotulo }));
+    }
+    const { confirmadoPor, action: _a, novaVenda, ...resto } = b;
+    // "Manda o link da Ana de novo" não pode abrir uma segunda venda para a mesma pessoa.
+    const zap = whatsappBr(b.clienteWhatsapp);
+    if (novaVenda !== true && zap && ehUuid(b.lancamentoId)) {
+      const { data: abertas, error } = await db.from('compra_vendas').select('id, status, unidade_rotulo, criado_em, chave_idempotencia').eq('lancamento_id', b.lancamentoId)
+        .eq('cliente_whatsapp', zap).in('status', ['aguardando_cliente', 'enviada', 'em_analise']).is('eliminacao_iniciada_em', null).order('criado_em', { ascending: false }).limit(5);
+      if (error) throw error;
+      if (abertas?.length && !abertas.some((x: any) => x.chave_idempotencia === b.chaveIdempotencia)) {
+        return res.status(409).json({ success: false, code: 'venda_aberta', error: 'Este cliente já tem venda aberta neste empreendimento.',
+          vendas: abertas.map((x: any) => ({ vendaId: x.id, unidade: x.unidade_rotulo || null, criadaEm: x.criado_em, fichaRecebida: x.status !== 'aguardando_cliente' })) });
+      }
+    }
     const corpo = { ...resto, action: 'criar', preencherFicha: true };
     console.info(JSON.stringify({ ctx: 'iris criar convite', confirmadoPor, comCadastro: Boolean(b.cadastroReferencia && b.cadastroAutorizado === true) }));
     const alvo = await nomesDaVenda(db, b.lancamentoId, b.unidadeId);
-    // Com o link novo, devolve também a mensagem pronta para a equipe encaminhar ao cliente.
-    const saida = {
-      codigo: 200,
-      status(c: number) { saida.codigo = c; return saida; },
-      json(r: any) {
-        const pronta = r?.success === true && typeof r.link === 'string' && typeof r.codigo === 'string';
-        return res.status(saida.codigo).json(pronta
-          ? { ...r, mensagem: mensagemConvite({ clienteNome: String(b.clienteNome || ''), empreendimento: alvo.empreendimento, unidade: alvo.unidade, link: r.link, codigo: r.codigo, expiraEm: r.expiraEm }) }
-          : r);
-      },
-    };
+    const saida = comMensagem(res, { clienteNome: String(b.clienteNome || ''), empreendimento: alvo.empreendimento, unidade: alvo.unidade });
     // Os cabeçalhos da requisição do Node ficam no protótipo e se perdem num spread: repassa explicitamente.
     return criar({ method: req.method, headers: req.headers, body: corpo }, saida);
   } catch (e) {

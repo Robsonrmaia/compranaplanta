@@ -20,7 +20,7 @@ const vazio = (v: unknown) => typeof v !== 'string' || !v.trim();
 
 /** O 2º proponente assina junto: obrigatório quando casado(a)/união estável ou quando alguém começou a preenchê-lo. */
 export const temSegundo = (f: Record<string, unknown>) =>
-  casalAreias(f['titular.estado']) || ['nome', 'cpf', 'rg', 'nascimento', 'whatsapp', 'email'].some(c => !vazio(f['conjuge.' + c]));
+  casalAreias(f['titular.estado']) || Object.keys(f).some(k => k.startsWith('conjuge.') && !vazio(f[k]));
 
 /** Lista, em português, o que falta para a proposta poder ser enviada. Vazia = pode enviar. */
 export function pendenciasAreias(f: Record<string, unknown>, opcoes: { semValores?: boolean } = {}): string[] {

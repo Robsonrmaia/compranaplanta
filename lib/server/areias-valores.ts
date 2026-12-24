@@ -27,16 +27,20 @@ export function fichaCompleta(dados: any): Record<string, string> | null {
   return (valores ? { ...semValores(areias), ...valores } : { ...areias }) as Record<string, string>;
 }
 
-export type EntradaValores = { plano: unknown; dia?: unknown; obs?: unknown };
+/** manter: mexe só nas parcelas informadas e guarda o resto; remover: índices que saem, em JSON. Sem manter, troca tudo. */
+export type EntradaValores = { plano?: unknown; dia?: unknown; obs?: unknown; manter?: unknown; remover?: unknown; versao?: unknown };
+/** Única, Móvel e Financiamento podem não ter data ainda (por exemplo, financiamento na entrega). */
+const semDataOk = (i: number) => i >= 9;
 
 /**
  * Lê o plano enviado pela Íris: texto JSON com até 12 linhas [índice, quantidade, valor, 1º vencimento],
  * por exemplo [[0,1,"20.000,00","2027-01-10"],[5,24,"2.500,00","2027-02-10"]]. Confere tudo como a página.
  */
-export function lerPlano(e: EntradaValores): { campos: Record<string, string> } | { erro: string } {
+export function lerPlano(e: EntradaValores, podeVazio = false): { campos: Record<string, string> } | { erro: string } {
   let linhas: unknown;
   try { linhas = typeof e.plano === 'string' ? JSON.parse(e.plano) : null; } catch { linhas = null; }
-  if (!Array.isArray(linhas) || !linhas.length || linhas.length > 12) return { erro: 'Informe de 1 a 12 parcelas.' };
+  if (podeVazio && (e.plano === undefined || e.plano === null || e.plano === '')) linhas = [];
+  if (!Array.isArray(linhas) || (!linhas.length && !podeVazio) || linhas.length > 12) return { erro: 'Informe de 1 a 12 parcelas.' };
   const campos: Record<string, string> = {};
   const vistas = new Set<number>();
   for (const l of linhas) {
@@ -47,10 +51,11 @@ export function lerPlano(e: EntradaValores): { campos: Record<string, string> } 
     const nome = LINHAS_PLANO[i];
     if (!Number.isInteger(qtd) || qtd < 1 || qtd > 9999 || (fixa(i) && qtd !== 1)) return { erro: `Quantidade inválida em ${nome}.` };
     if (typeof valor !== 'string' || !VALOR.test(valor) || !/[1-9]/.test(valor)) return { erro: `Valor inválido em ${nome}. Use, por exemplo, 2.500,00.` };
-    if (typeof venc !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(venc) || !dataReal(venc)) return { erro: `1º vencimento inválido em ${nome}.` };
+    const semData = semDataOk(i) && (venc === null || venc === '');
+    if (!semData && (typeof venc !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(venc) || !dataReal(venc))) return { erro: `1º vencimento inválido em ${nome}.` };
     campos['r' + i + 'c1'] = String(qtd);
     campos['r' + i + 'c2'] = valor;
-    campos['r' + i + 'c4'] = venc;
+    if (!semData) campos['r' + i + 'c4'] = String(venc);
   }
   if (e.dia !== undefined && e.dia !== null && e.dia !== '') {
     if (typeof e.dia !== 'string' || !DIAS_VENCIMENTO.includes(e.dia)) return { erro: 'Dia de vencimento inválido. Use 05, 10, 15, 20 ou 25.' };
@@ -65,10 +70,40 @@ export function lerPlano(e: EntradaValores): { campos: Record<string, string> } 
   return { campos };
 }
 
+const linha = (c: Record<string, string>, i: number) => !c['r' + i + 'c2'] ? '' :
+  `${c['r' + i + 'c1'] || '1'} x R$ ${c['r' + i + 'c2']}, ${c['r' + i + 'c4'] ? '1º vencimento ' + c['r' + i + 'c4'].split('-').reverse().join('/') : 'sem data definida'}`;
+
+/** Plano final e o que muda em relação ao que está gravado, para ninguém apagar parcela sem ver. */
+export function montarPlano(e: EntradaValores, atuais: Record<string, string>): { campos: Record<string, string>; mudancas: { item: string; antes: string; depois: string }[] } | { erro: string } {
+  const manter = e.manter === true;
+  let remover: unknown = [];
+  if (e.remover !== undefined && e.remover !== null && e.remover !== '') {
+    try { remover = JSON.parse(String(e.remover)); } catch { remover = null; }
+    if (!manter || !Array.isArray(remover) || remover.some(i => !Number.isInteger(i) || i < 0 || i > 11)) return { erro: 'Parcelas a remover em formato inválido.' };
+  }
+  const lido = lerPlano(e, manter);
+  if ('erro' in lido) return lido;
+  const campos: Record<string, string> = manter ? { ...atuais } : {};
+  const tirar = (i: number) => { for (const j of [1, 2, 4]) delete campos['r' + i + 'c' + j]; };
+  (remover as number[]).forEach(tirar);
+  LINHAS_PLANO.forEach((_, i) => { if (lido.campos['r' + i + 'c2']) tirar(i); });
+  if (e.dia === '') delete campos.dia;
+  if (e.obs === '') delete campos.obs;
+  Object.assign(campos, lido.campos);
+  if (!LINHAS_PLANO.some((_, i) => campos['r' + i + 'c2'])) return { erro: 'Informe ao menos uma parcela.' };
+  if (totaisAreias(campos).soma === 'Revisar parcelas') return { erro: 'Revise os valores das parcelas.' };
+  const itens: [string, string, string][] = [...LINHAS_PLANO.map((nome, i) => [nome, linha(atuais, i), linha(campos, i)] as [string, string, string]),
+    ['Dia de vencimento', atuais.dia || '', campos.dia || ''], ['Observações', atuais.obs || '', campos.obs || '']];
+  return { campos, mudancas: itens.filter(([, a, d]) => a !== d).map(([item, a, d]) => ({ item, antes: a || 'em branco', depois: d || 'REMOVIDO' })) };
+}
+
+/** Só a parte 04 da ficha completa. */
+export const soValores = (f: Record<string, string> | null) => Object.fromEntries(Object.entries(f || {}).filter(([k]) => VALORES.has(k))) as Record<string, string>;
+
 /** Resumo legível do plano, sem dados pessoais: para a Íris mostrar antes de gravar. */
 export function resumoPlano(campos: Record<string, string>) {
   const t = totaisAreias(campos);
-  const linhas = LINHAS_PLANO.map((parcela, i) => ({ parcela, quantidade: campos['r' + i + 'c1'], valor: campos['r' + i + 'c2'], total: t.linhas[i], vencimento: campos['r' + i + 'c4'] }))
+  const linhas = LINHAS_PLANO.map((parcela, i) => ({ parcela, quantidade: campos['r' + i + 'c1'], valor: campos['r' + i + 'c2'], total: t.linhas[i], vencimento: campos['r' + i + 'c4'] || 'sem data definida' }))
     .filter(l => l.valor);
   return { linhas, total: t.soma, dia: campos.dia || null, obs: campos.obs || null };
 }

@@ -154,7 +154,11 @@ test('Íris: prévia livre, aprovação só com a confirmação da Gisele ou do 
   assert.match(p.body.painel, /#painel-/);
   assert.equal((await chamar({ action: 'aprovar_assinatura', vendaId: V1 })).statusCode, 400);
   assert.equal(envios.length, 0);
-  const ok = await chamar({ action: 'aprovar_assinatura', vendaId: V1, confirmadoPor: 'gisele' });
+  // Sem a versão da prévia, ou com a de uma prévia antiga, não envia.
+  assert.equal((await chamar({ action: 'aprovar_assinatura', vendaId: V1, confirmadoPor: 'gisele' })).body.code, 'sem_previa');
+  assert.equal((await chamar({ action: 'aprovar_assinatura', vendaId: V1, versao: 'antiga', confirmadoPor: 'gisele' })).body.code, 'venda_mudou');
+  assert.equal(envios.length, 0);
+  const ok = await chamar({ action: 'aprovar_assinatura', vendaId: V1, versao: p.body.versao, confirmadoPor: 'gisele' });
   assert.equal(ok.statusCode, 202);
   assert.equal(linha.dados.assinatura.aprovadaPor, 'gisele');
   assert.equal(envios[0].corpo.retorno, 'https://compranaplanta.vercel.app/api/assinatura');
@@ -212,7 +216,7 @@ test('definir valores exige quem confirmou; grava em dados.valores sem mexer na 
   const sem = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO });
   assert.equal(sem.statusCode, 400);
   assert.equal(linha.dados.valores, undefined);
-  const com = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO, dia: 'Dia 10', confirmadoPor: 'gisele' });
+  const com = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO, dia: 'Dia 10', versao: linha.atualizado_em, confirmadoPor: 'gisele' });
   assert.equal(com.statusCode, 200);
   assert.equal(com.body.gravado, true);
   assert.deepEqual(linha.dados.areias, semValores);
@@ -251,4 +255,69 @@ test('com a assinatura em andamento, os valores não mudam', async () => {
   const res = await chamarIris({ action: 'definir_valores', vendaId: V1, plano: PLANO, confirmadoPor: 'robson' });
   assert.equal(res.statusCode, 409);
   assert.equal(linha.dados.valores, undefined);
+});
+
+const valores = (body: any) => chamarIris({ action: 'conferir_valores', vendaId: V1, ...body });
+const gravarValores = (body: any) => chamarIris({ action: 'definir_valores', vendaId: V1, versao: linha.atualizado_em, confirmadoPor: 'robson', ...body });
+
+test('mudar uma parcela mantém as outras; trocar tudo mostra o que sai', async () => {
+  await gravarValores({ plano: '[[0,1,"20.000,00","2027-01-10"],[5,24,"2.500,00","2027-02-10"]]', dia: 'Dia 10', obs: 'Combinado' });
+  const antes = structuredClone(linha.dados.valores.campos);
+  const c = await valores({ plano: '[[0,1,"25.000,00","2027-01-15"]]', manter: true });
+  assert.deepEqual(c.body.mudancas, [{ item: 'Ato', antes: '1 x R$ 20.000,00, 1º vencimento 10/01/2027', depois: '1 x R$ 25.000,00, 1º vencimento 15/01/2027' }]);
+  assert.equal(c.body.linhas.length, 2);
+  await gravarValores({ plano: '[[0,1,"25.000,00","2027-01-15"]]', manter: true });
+  assert.deepEqual(linha.dados.valores.campos, { ...antes, r0c2: '25.000,00', r0c4: '2027-01-15' });
+  const troca = await valores({ plano: '[[0,1,"25.000,00","2027-01-15"]]' });
+  assert.deepEqual(troca.body.mudancas.map((m: any) => [m.item, m.depois]), [['Mensal 1', 'REMOVIDO'], ['Dia de vencimento', 'REMOVIDO'], ['Observações', 'REMOVIDO']]);
+  await gravarValores({ manter: true, remover: '[5]', obs: '' });
+  assert.deepEqual(linha.dados.valores.campos, { r0c1: '1', r0c2: '25.000,00', r0c4: '2027-01-15', dia: 'Dia 10' });
+  assert.equal((await valores({ manter: true, remover: '[0]' })).statusCode, 400);
+  assert.equal((await valores({ manter: true, remover: '[99]' })).statusCode, 400);
+});
+
+test('financiamento sem data: aceito e mostrado como sem data definida; mensal sem data não', async () => {
+  const r = await valores({ plano: '[[0,1,"20.000,00","2027-01-10"],[11,1,"413.000,00",""]]' });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.linhas[1].vencimento, 'sem data definida');
+  assert.equal(r.body.total, 'R$\u00a0433.000,00');
+  await gravarValores({ plano: '[[0,1,"20.000,00","2027-01-10"],[11,1,"413.000,00",null]]' });
+  assert.equal(linha.dados.valores.campos.r11c4, undefined);
+  assert.equal(((await lib.previaAssinatura(V1)) as any).podeEnviar, true);
+  assert.match((await valores({ plano: '[[5,24,"2.500,00",""]]' })).body.error, /vencimento inválido em Mensal 1/);
+});
+
+test('observação que não cabe ou com símbolo é recusada antes de gravar, com o motivo', async () => {
+  const plano = '[[0,1,"20.000,00","2027-01-10"]]';
+  assert.match((await valores({ plano, obs: 'palavra '.repeat(120) })).body.error, /observações: o texto não cabe/);
+  assert.match((await gravarValores({ plano, obs: 'Tudo certo ✅' })).body.error, /observações: tem um símbolo/);
+  assert.equal(linha.dados.valores, undefined);
+});
+
+test('gravar valores só com a versão conferida', async () => {
+  const plano = '[[0,1,"20.000,00","2027-01-10"]]';
+  assert.equal((await gravarValores({ plano, versao: 'velha' })).body.code, 'venda_mudou');
+  assert.equal((await gravarValores({ plano, versao: undefined })).body.code, 'venda_mudou');
+  assert.equal(linha.dados.valores, undefined);
+});
+
+test('prévia mostra valores, o que está em branco e contatos repetidos; celular com zero no DDD segue certo', async () => {
+  linha.dados.areias = { ...ficha, 'titular.whatsapp': '(073) 98888-0001', 'conjuge.whatsapp': '73 98888-0001' };
+  const p: any = await lib.previaAssinatura(V1);
+  assert.equal(p.valores.total, 'R$\u00a050.000,00');
+  assert.deepEqual(p.emBranco.slice(0, 3), ['torre', 'gerente', 'corretor']);
+  assert.match(p.opcionaisEmBranco[0], /1º proponente: escolaridade/);
+  assert.match(p.avisos[0], /mesmo celular/);
+  assert.equal(p.versao, linha.atualizado_em);
+  await lib.aprovarAssinatura(V1, 'painel', req(), p.versao);
+  assert.equal(envios[0].corpo.signatarios[0].celular, '73988880001');
+});
+
+test('celular fixo, nome sem sobrenome e ano errado da proposta impedem o envio', async () => {
+  for (const [k, v, erro] of [['titular.whatsapp', '7333310000', /9 na frente/], ['titular.nome', 'Paula', /sobrenome/], ['data', '0026-12-20', /confira o ano/]] as const) {
+    linha = novaLinha({ dados: { areias: { ...ficha, [k]: v } } });
+    const p: any = await lib.previaAssinatura(V1);
+    assert.equal(p.podeEnviar, false, k);
+    assert.match(p.problemas.join(), erro);
+  }
 });

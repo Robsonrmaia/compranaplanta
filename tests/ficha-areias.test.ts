@@ -8,8 +8,8 @@ import { pendenciasAreias } from '../lib/server/areias-obrigatorios.js';
 import { resumoAviso } from '../lib/server/aviso-ficha.js';
 
 const V1 = '44444444-4444-4444-4444-444444444444';
-let rpcs: any[] = [];
-const fake = criarFake(() => ({ data: { id: V1 }, error: null }), (nome, args) => { rpcs.push({ nome, args }); return { data: true, error: null }; });
+let rpcs: any[] = []; let recebe: any = true; let convite: any = null;
+const fake = criarFake(() => ({ data: { id: V1 }, error: null }), (nome, args) => { rpcs.push({ nome, args }); return { data: nome === 'compra_abrir_convite' ? (convite ? [convite] : []) : recebe, error: null }; });
 const mod = await import('../lib/server/supabase.js');
 (mod as any).__definirParaTestes(fake);
 const { default: handler } = await import('../api/ficha-areias.js');
@@ -27,7 +27,7 @@ const fetchOriginal = globalThis.fetch;
 beforeEach(() => {
   process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO; process.env.COMPRA_LIMITE_IP_SECRET = SEGREDO;
   process.env.COMPRA_AVISO_URL = 'https://exemplo.test/webhook/ficha'; process.env.COMPRA_AVISO_TOKEN = 'segredo-aviso';
-  rpcs = []; avisos = []; fake.chamadas.length = 0;
+  rpcs = []; recebe = true; convite = null; avisos = []; fake.chamadas.length = 0;
   definirLimiteStoreParaTestes({ async consumir() { return { permitido: true, tentativas: 1, retryAfter: 0 }; }, async zerar() {} });
   globalThis.fetch = (async (url: string, init: any) => { avisos.push({ url, init }); return { ok: true, status: 200 }; }) as any;
 });
@@ -104,4 +104,24 @@ test('dado incoerente: 400 com os pontos, sem gravar e sem avisar', async () => 
   assert.deepEqual(res.body.pontos.map((p: any) => p.campo), ['titular.cpf', 'titular.regime']);
   assert.equal(rpcs.length, 0);
   assert.equal(avisos.length, 0);
+});
+
+test('recusa do banco: diz se a ficha já chegou, se o link não vale ou se é outro motivo', async () => {
+  recebe = false; convite = { expira_em: '2026-12-30T00:00:00Z', ja_enviado: true };
+  assert.equal((await enviar(completa)).body.code, 'ja_recebida');
+  convite = { expira_em: '2026-12-30T00:00:00Z', ja_enviado: false };
+  assert.equal((await enviar(completa)).body.code, 'nao_recebida');
+  convite = null;
+  assert.equal((await enviar(completa)).body.code, 'convite_indisponivel');
+  assert.equal(avisos.length, 0);
+});
+
+test('corrigir um campo e tentar de novo não gasta as tentativas do convite', async () => {
+  const chaves: string[] = [];
+  definirLimiteStoreParaTestes({ async consumir(c: string) { chaves.push(c); return { permitido: true, tentativas: 1, retryAfter: 0 }; }, async zerar() {} });
+  await enviar({ ...completa, 'titular.cpf': '11122233344' });
+  await enviar({ ...completa, 'titular.whatsapp': '+55 (073) 3333-0001' });
+  assert.ok(!chaves.some(c => c.startsWith('cnp:codigo:')));
+  assert.equal((await enviar({ ...completa, 'titular.whatsapp': '+55 (073) 98888-0001' })).statusCode, 200);
+  assert.equal(chaves.filter(c => c.startsWith('cnp:codigo:')).length, 1);
 });

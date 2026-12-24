@@ -21,7 +21,7 @@ const fake = criarFake(({ ops }) => {
 const mod = await import('../lib/server/supabase.js');
 (mod as any).__definirParaTestes(fake);
 const { default: handler } = await import('../api/iris.js');
-const { lerFicha } = await import('../lib/server/ficha-equipe.js');
+const { lerFicha, outraUnidade } = await import('../lib/server/ficha-equipe.js');
 
 beforeEach(() => {
   process.env.COMPRA_IRIS_TOKEN = CHAVE; process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO;
@@ -198,4 +198,64 @@ test('2º proponente informado pelo cliente não é retirado', async () => {
   venda.dados.camposEquipe = ['conjuge.nome'];
   assert.equal((await completar({ 'conjuge.nome': '' })).body.code, 'declarado_pelo_cliente');
   assert.equal(gravou, null);
+});
+
+test('dado declarado pelo cliente muda se ele pediu, e fica registrado', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim' };
+  assert.match((await completar({ 'titular.email': 'nova@exemplo.com' })).body.error, /confirme com ele/);
+  assert.equal((await completar({ 'titular.email': 'nova@exemplo.com' }, 'gisele', { clienteAutorizou: true })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias['titular.email'], 'nova@exemplo.com');
+  assert.equal((gravou as any).dados.ajustes[0].clienteAutorizou, true);
+  assert.equal((gravou as any).dados.ajustes[0].antes['titular.email'], 'paula@exemplo.com');
+});
+
+test('unidade só pode ser corrigida quando a venda não tem unidade', async () => {
+  venda.unidade_rotulo = null;
+  assert.equal((await completar({ unidade: '305' })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias.unidade, '305');
+});
+
+test('print de outra unidade: grava a da venda, mas avisa', async () => {
+  venda.status = 'aguardando_cliente'; venda.dados = {};
+  assert.match((await chamar('conferir_ficha', { ...base, unidade: 'Apto 999' })).body.avisos[0], /unidade Apto 999, mas a venda é da 304/);
+  assert.deepEqual((await chamar('conferir_ficha', { ...base, unidade: 'Torre 2 ap 304' })).body.avisos, []);
+});
+
+test('qualquer dado do 2º proponente exige os dados completos dele', async () => {
+  assert.match((await completar({ 'conjuge.profissao': 'Contador' })).body.faltam.join(), /2º proponente: nome completo/);
+});
+
+test('retira 2º proponente que só tem dado solto, e print de ficha gravada avisa outra unidade', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'equipe', 'conjuge.nacionalidade': 'Brasileira' };
+  assert.equal((await completar({ 'conjuge.nome': '' })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias['conjuge.nacionalidade'], undefined);
+  const r = await chamar('conferir_complemento', { ...PARTE3, unidade: 'Apto 999' }, { soEmBranco: true });
+  assert.match(r.body.avisos[0], /unidade Apto 999/);
+});
+
+test('correção autorizada não vira dado da equipe: a próxima também precisa do cliente', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim' };
+  await completar({ 'titular.rg': '1' }, 'robson', { clienteAutorizou: true });
+  venda.dados = (gravou as any).dados;
+  assert.equal((await completar({ 'titular.rg': '2' })).body.code, 'declarado_pelo_cliente');
+});
+
+test('aviso de outra unidade: bloco no rótulo não engana, e não some na segunda leitura nem sem novidade', async () => {
+  assert.deepEqual(outraUnidade('304', 'Bloco 2 - 304 · 60 m²'), []);
+  assert.deepEqual(outraUnidade('Torre 1 ap 304', '304 - Torre 2'), []);
+  assert.equal(outraUnidade('Bloco 2 - 305', 'Bloco 2 - 304').length, 1);
+  venda.dados.areias = { ...base, confirmacao: 'equipe' }; delete venda.dados.areias['titular.whatsapp'];
+  const r = await chamar('conferir_complemento', { ...PARTE3, unidade: 'Apto 999', 'titular.whatsapp': '73 3333-1000' }, { soEmBranco: true });
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body.avisos[0], /unidade Apto 999/);
+  const n = await chamar('conferir_complemento', { corretor: base.corretor, unidade: 'Apto 999' }, { soEmBranco: true });
+  assert.equal(n.body.code, 'nada_mudou');
+  assert.match(n.body.avisos[0], /unidade Apto 999/);
+});
+
+test('titular casado: retirar o 2º proponente explica o motivo', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'equipe', 'titular.estado': 'Casada', 'titular.regime': 'Comunhão parcial', 'conjuge.nacionalidade': 'Brasileira' };
+  const r = await completar({ 'conjuge.nome': '' });
+  assert.equal(r.body.code, 'casal');
+  assert.match(r.body.error, /precisa do 2º proponente/);
 });
