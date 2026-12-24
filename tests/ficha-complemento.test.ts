@@ -36,7 +36,7 @@ const chamar = async (action: string, ficha: any, extra: any = {}) => {
   return res;
 };
 const conferir = (f: any) => chamar('conferir_complemento', f);
-const completar = (f: any, por: any = 'robson') => chamar('completar_ficha', f, { confirmadoPor: por });
+const completar = (f: any, por: any = 'robson', extra: any = {}) => chamar('completar_ficha', f, { confirmadoPor: por, versao: 't1', ...extra });
 const PARTE3 = { hora: 'comercial', meio: 'celular', destino: 'residencial' };
 
 test('conferir mostra a parte 03 e não grava', async () => {
@@ -92,6 +92,7 @@ test('recusa mudança que piora a ficha, e problema antigo não trava outro camp
   assert.equal((await completar({ data: '15/02/2027' })).body.code, 'mudanca_invalida');
   const longo = await completar({ torre: 'Torre Sigilosa '.repeat(12) });
   assert.equal(longo.body.code, 'mudanca_invalida');
+  assert.match(longo.body.pontos.join(), /^torre: o texto não cabe/);
   assert.ok(!JSON.stringify(longo.body).includes('Sigilosa'));
   assert.equal(gravou, null);
   delete venda.dados.areias['titular.bairro'];
@@ -108,5 +109,68 @@ test('recusa sem confirmação, valores, unidade, opção errada, outra pessoa e
 
 test('leitura do print aceita a parte 03, mais de uma marcação e a data', () => {
   assert.deepEqual(lerFicha(JSON.stringify({ hora: 'Manhã, Tarde', meio: 'e-mail | celular', data: '22/12/2026', local: 'Ilhéus' })),
-    { ficha: { hora: 'Manhã|Tarde', meio: 'Celular|E-mail', data: '2026-12-22', local: 'Ilhéus' } });
+    { ficha: { hora: 'Manhã|Tarde', meio: 'Celular|E-mail', data: '2026-12-22', local: 'Ilhéus' }, naoLidos: [] });
+});
+
+test('endereço e telefone dos campos "especificar" não voltam na resposta', async () => {
+  const r = await conferir({ extradestino: 'Rua Sigilosa, 99', extrameio: '73 97777-1234' });
+  assert.equal(r.statusCode, 200);
+  assert.ok(!/Sigilosa|97777/.test(JSON.stringify(r.body)));
+});
+
+test('contato novo aparece mascarado e 2º proponente novo gera aviso', async () => {
+  const seg = { 'conjuge.nome': 'Pedro Teste Lima', 'conjuge.nascimento': '05/06/1979', 'conjuge.rg': '98.765', 'conjuge.orgaoEmissor': 'SSP/BA', 'conjuge.cpf': '111.444.777-35',
+    'conjuge.profissao': 'Contador', 'conjuge.whatsapp': '(73) 98888-0002', 'conjuge.email': 'pedro@exemplo.com' };
+  const r = await conferir(seg), t = JSON.stringify(r.body);
+  assert.match(r.body.avisos[0], /2º proponente, que também vai assinar/);
+  for (const x of ['Pedro Teste Lima', 'final 35', 'final 0002', 'p…@exemplo.com']) assert.ok(t.includes(x), x);
+  for (const x of ['111.444', '98888', 'pedro@', '98.765', 'Contador']) assert.ok(!t.includes(x), x);
+  Object.assign(venda.dados.areias, seg, { 'conjuge.nascimento': '1979-06-05' });
+  const fora = await completar(Object.fromEntries(['nome', 'cpf', 'rg', 'nascimento', 'whatsapp', 'email'].map(c => ['conjuge.' + c, ''])));
+  assert.equal(fora.statusCode, 200);
+  assert.ok(!Object.keys(gravou.dados.areias).some(k => k.startsWith('conjuge.')));
+  assert.equal(gravou.dados.ajustes[0].antes['conjuge.profissao'], 'Contador');
+});
+
+test('a equipe corrige o que ela mesma preencheu na ficha do cliente', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim' };
+  await completar({ hora: 'Manhã' });
+  assert.deepEqual(gravou.dados.camposEquipe, ['hora']);
+  venda.dados = gravou.dados;
+  assert.equal((await completar({ hora: 'Tarde' })).statusCode, 200);
+  assert.equal(gravou.dados.areias.hora, 'Tarde');
+  assert.equal((await completar({ 'titular.rg': '1' })).body.code, 'declarado_pelo_cliente');
+});
+
+test('o sim só vale para a versão conferida, e venda cancelada não muda', async () => {
+  const versao = (await conferir(PARTE3)).body.versao;
+  assert.equal(versao, 't1');
+  venda.atualizado_em = 't2';
+  assert.equal((await completar(PARTE3, 'robson', { versao })).body.code, 'venda_mudou');
+  assert.equal((await completar(PARTE3, 'robson', { versao: undefined })).body.code, 'venda_mudou');
+  venda.atualizado_em = 't1'; venda.status = 'cancelada'; venda.dados.assinatura = { estado: 'falhou', falhouEm: 'enviando' };
+  assert.equal((await completar(PARTE3)).body.code, 'nao_pode_completar');
+  assert.equal(gravou, null);
+});
+
+test('print de ficha já gravada: usa só o que falta', async () => {
+  const lido = { ...base, 'titular.rg': '00.000', ...PARTE3, meio: 'WhatsApp' } as any; delete lido.unidade;
+  const r = await chamar('completar_ficha', lido, { confirmadoPor: 'robson', versao: 't1', soEmBranco: true });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual((gravou as any).dados.ajustes[0].campos, ['hora', 'destino']);
+  assert.equal((gravou as any).dados.areias['titular.rg'], base['titular.rg']);
+  assert.deepEqual((await chamar('conferir_complemento', lido, { soEmBranco: true })).body.naoLidos, ['melhor meio de contato']);
+  assert.equal((await chamar('conferir_complemento', { ...lido, 'titular.nome': 'Maria Souza' }, { soEmBranco: true })).body.code, 'cliente_diferente');
+});
+
+test('no registro pelo print, opção mal lida não barra o resto e texto que não cabe é apontado', async () => {
+  venda.status = 'aguardando_cliente'; venda.dados = {};
+  const { unidade: _u, ...f } = base;
+  const r = await chamar('conferir_ficha', { ...f, hora: 'Manhã e Tarde', meio: 'WhatsApp', data: '22/12/26' });
+  assert.equal(r.body.pronta, true);
+  assert.deepEqual(r.body.naoLidos, ['melhor meio de contato', 'data da proposta']);
+  assert.equal(r.body.resumo.outras['melhor horário de contato'], 'Manhã, Tarde');
+  const longo = await chamar('conferir_ficha', { ...f, extrahora: 'depois do expediente '.repeat(8) });
+  assert.equal(longo.body.pronta, false);
+  assert.match(longo.body.pontos.join(), /não cabe/);
 });

@@ -40,8 +40,8 @@ const ACOES: Record<string, readonly string[]> = {
   conferir_ficha: ['action', 'vendaId', 'ficha'],
   registrar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
   // Completar ou corrigir uma ficha já recebida, antes da assinatura: conferir não grava.
-  conferir_complemento: ['action', 'vendaId', 'ficha'],
-  completar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
+  conferir_complemento: ['action', 'vendaId', 'ficha', 'soEmBranco'],
+  completar_ficha: ['action', 'vendaId', 'ficha', 'soEmBranco', 'versao', 'confirmadoPor'],
   // PDF da ficha completa: só a pedido da Gisele ou do Robson.
   pdf_ficha: ['action', 'vendaId', 'pedidoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
@@ -169,7 +169,7 @@ async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: 'Mostre as mudanças, peça a confirmação e informe confirmadoPor.' });
       }
       if (gravar) console.info(JSON.stringify({ ctx: 'iris completar ficha', confirmadoPor: b.confirmadoPor, vendaId: b.vendaId }));
-      const r = await completarFicha(b.vendaId, b.ficha, gravar ? b.confirmadoPor : '', !gravar);
+      const r = await completarFicha(b.vendaId, { ficha: b.ficha, soEmBranco: b.soEmBranco, versao: b.versao }, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
     }
     if (b.action === 'pdf_ficha') {

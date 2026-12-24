@@ -109,7 +109,7 @@ test('texto longo só é aceito na ficha', async () => {
 });
 
 test('regime aceita forma curta e o nome curto da venda casa com o nome completo', () => {
-  assert.deepEqual(lerFicha('{"titular.regime":"comunhao parcial"}'), { ficha: { 'titular.regime': 'Comunhão parcial de bens' } });
+  assert.deepEqual(lerFicha('{"titular.regime":"comunhao parcial"}'), { ficha: { 'titular.regime': 'Comunhão parcial de bens' }, naoLidos: [] });
   assert.ok(mesmaPessoa('Ana Paula', 'ANA PAULA de Souza'));
   assert.ok(!mesmaPessoa('Ana Paula', 'Ana Souza'));
   assert.ok(!mesmaPessoa('', 'Ana Souza'));
