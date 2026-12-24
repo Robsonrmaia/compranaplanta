@@ -99,11 +99,11 @@ test('gerar convite funciona com a requisição real do Node, em que os cabeçal
 
 test('cliente com venda aberta: não abre outra sem pedido; mesma chave segue o fluxo normal', async () => {
   const pedido = { action: 'criar_convite', chaveIdempotencia: K1, lancamentoId: L1, clienteNome: 'Paula Teste Lima', clienteWhatsapp: '(73) 98888-0001', confirmadoPor: 'robson' };
-  abertas = [{ id: V1, unidade_rotulo: '304', criado_em: '2026-12-20T10:00:00Z', chave_idempotencia: 'outra' }];
+  abertas = [{ id: V1, status: 'enviada', unidade_rotulo: '304', criado_em: '2026-12-20T10:00:00Z', chave_idempotencia: 'outra' }];
   const r = await chamar(pedido);
   assert.equal(r.statusCode, 409);
   assert.equal(r.body.code, 'venda_aberta');
-  assert.deepEqual(r.body.vendas, [{ vendaId: V1, unidade: '304', criadaEm: '2026-12-20T10:00:00Z' }]);
+  assert.deepEqual(r.body.vendas, [{ vendaId: V1, unidade: '304', criadaEm: '2026-12-20T10:00:00Z', fichaRecebida: true }]);
   assert.equal(rpcs.length, 0);
   assert.equal((await chamar({ ...pedido, novaVenda: true })).statusCode, 201);
   abertas[0].chave_idempotencia = K1;

@@ -15,7 +15,7 @@ import { celularBr } from '../shared/celular.js';
 import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
 import { conferenciaAreias } from './areias-conferencia.js';
 import { pdfAreias } from './areias-pdf.js';
-import { conferirPlano, fichaCompleta, montarPlano, resumoPlano, soValores, type EntradaValores } from './areias-valores.js';
+import { conferirPlano, fichaCompleta, montarPlano, resumoPlano, semValores, soValores, type EntradaValores } from './areias-valores.js';
 import { geraisEmBranco, naoCabem, opcionaisEmBranco } from './areias-campos.js';
 
 export type Etapa = 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
@@ -221,7 +221,7 @@ export async function definirValores(vendaId: string, entrada: EntradaValores, d
   if ('erro' in plano) return { status: 400, corpo: { success: false, code: 'plano_invalido', error: plano.erro } };
   const completa = { ...(fichaCompleta({ ...v.dados, valores: { campos: plano.campos } }) as Record<string, string>) };
   // O PDF é testado já aqui: gravar um texto que não cabe só apareceria na hora de assinar.
-  const jaHavia = naoCabem(v.dados.areias);
+  const jaHavia = naoCabem(semValores(v.dados.areias));
   const pontos = [...conferirPlano(completa, v.enviada_em ? new Date(v.enviada_em) : new Date()), ...naoCabem(completa).filter(x => !jaHavia.includes(x))];
   if (pontos.length) return { status: 400, corpo: { success: false, code: 'plano_incoerente', pontos, error: 'Revise: ' + pontos.slice(0, 3).join('; ') + '.' } };
   const resumo = { ...resumoPlano(plano.campos), mudancas: plano.mudancas };

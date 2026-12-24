@@ -43,6 +43,8 @@ export function fichaInicial(inicio?: InicioFicha) {
 }
 
 export type DadosConvite = {
+  /** Código opaco da venda, para o rascunho da ficha do Areias não misturar pessoas. */
+  rascunho?: string;
   inicio?: InicioFicha;
   primeiroNome: string;
   empreendimento: string;

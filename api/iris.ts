@@ -227,12 +227,12 @@ async function handler(req: any, res: any) {
     // "Manda o link da Ana de novo" não pode abrir uma segunda venda para a mesma pessoa.
     const zap = whatsappBr(b.clienteWhatsapp);
     if (novaVenda !== true && zap && ehUuid(b.lancamentoId)) {
-      const { data: abertas, error } = await db.from('compra_vendas').select('id, unidade_rotulo, criado_em, chave_idempotencia').eq('lancamento_id', b.lancamentoId)
-        .eq('cliente_whatsapp', zap).eq('status', 'aguardando_cliente').is('eliminacao_iniciada_em', null).order('criado_em', { ascending: false }).limit(5);
+      const { data: abertas, error } = await db.from('compra_vendas').select('id, status, unidade_rotulo, criado_em, chave_idempotencia').eq('lancamento_id', b.lancamentoId)
+        .eq('cliente_whatsapp', zap).in('status', ['aguardando_cliente', 'enviada', 'em_analise']).is('eliminacao_iniciada_em', null).order('criado_em', { ascending: false }).limit(5);
       if (error) throw error;
       if (abertas?.length && !abertas.some((x: any) => x.chave_idempotencia === b.chaveIdempotencia)) {
-        return res.status(409).json({ success: false, code: 'venda_aberta', error: 'Este cliente já tem venda aberta neste empreendimento, aguardando a ficha.',
-          vendas: abertas.map((x: any) => ({ vendaId: x.id, unidade: x.unidade_rotulo || null, criadaEm: x.criado_em })) });
+        return res.status(409).json({ success: false, code: 'venda_aberta', error: 'Este cliente já tem venda aberta neste empreendimento.',
+          vendas: abertas.map((x: any) => ({ vendaId: x.id, unidade: x.unidade_rotulo || null, criadaEm: x.criado_em, fichaRecebida: x.status !== 'aguardando_cliente' })) });
       }
     }
     const corpo = { ...resto, action: 'criar', preencherFicha: true };

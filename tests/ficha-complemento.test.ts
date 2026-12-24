@@ -218,9 +218,24 @@ test('unidade só pode ser corrigida quando a venda não tem unidade', async () 
 test('print de outra unidade: grava a da venda, mas avisa', async () => {
   venda.status = 'aguardando_cliente'; venda.dados = {};
   assert.match((await chamar('conferir_ficha', { ...base, unidade: 'Apto 999' })).body.avisos[0], /unidade Apto 999, mas a venda é da 304/);
-  assert.deepEqual((await chamar('conferir_ficha', { ...base, unidade: '304 cobertura' })).body.avisos, []);
+  assert.deepEqual((await chamar('conferir_ficha', { ...base, unidade: 'Torre 2 ap 304' })).body.avisos, []);
 });
 
 test('qualquer dado do 2º proponente exige os dados completos dele', async () => {
   assert.match((await completar({ 'conjuge.profissao': 'Contador' })).body.faltam.join(), /2º proponente: nome completo/);
+});
+
+test('retira 2º proponente que só tem dado solto, e print de ficha gravada avisa outra unidade', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'equipe', 'conjuge.nacionalidade': 'Brasileira' };
+  assert.equal((await completar({ 'conjuge.nome': '' })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias['conjuge.nacionalidade'], undefined);
+  const r = await chamar('conferir_complemento', { ...PARTE3, unidade: 'Apto 999' }, { soEmBranco: true });
+  assert.match(r.body.avisos[0], /unidade Apto 999/);
+});
+
+test('correção autorizada não vira dado da equipe: a próxima também precisa do cliente', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim' };
+  await completar({ 'titular.rg': '1' }, 'robson', { clienteAutorizou: true });
+  venda.dados = (gravou as any).dados;
+  assert.equal((await completar({ 'titular.rg': '2' })).body.code, 'declarado_pelo_cliente');
 });

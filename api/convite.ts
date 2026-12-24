@@ -1,4 +1,4 @@
-import { lerInicio } from '../lib/server/cadastros.js';
+import { lerConvite } from '../lib/server/cadastros.js';
 import { getServerSupabase } from '../lib/server/supabase.js';
 import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
@@ -50,7 +50,7 @@ async function handler(req: any, res: any) {
   return res.status(200).json({
     success: true,
     convite: {
-      ...(!c.ja_enviado && { inicio: await lerInicio(hash) }),
+      ...(!c.ja_enviado && await lerConvite(hash)),
       clienteNome: String(c.cliente_nome || '').trim().split(/\s+/)[0],
       empreendimento: c.empreendimento,
       unidade: c.unidade,

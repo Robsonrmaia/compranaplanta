@@ -77,6 +77,14 @@ export function mesmaPessoa(venda: unknown, ficha: unknown) {
   return a.length > 0 && a[0] === b[0] && a.every(p => b.includes(p));
 }
 
+/** Aviso quando o papel mostra uma unidade cujo número não aparece na unidade da venda. */
+export function outraUnidade(doPapel: unknown, daVenda: unknown): string[] {
+  const numeros = (x: unknown): string[] => String(x ?? '').match(/\d+/g) ?? [];
+  const venda = numeros(daVenda)[0], papel = numeros(doPapel);
+  return venda && papel.length && !papel.includes(venda)
+    ? [`O print mostra a unidade ${String(doPapel).slice(0, 30)}, mas a venda é da ${daVenda}. Confira se é a ficha certa.`] : [];
+}
+
 /** Resumo sem documentos, para quem pediu conferir se é a pessoa certa. */
 export function resumoFicha(f: Record<string, string>) {
   const pessoa = (p: string) => ({
@@ -112,9 +120,7 @@ export async function fichaPelaEquipe(vendaId: string, texto: unknown, por: stri
   const pronta = !faltam.length && !pontos.length;
   const resumo = resumoFicha(ficha);
   // A unidade é a da venda. Se o papel mostra outra, pode ser o print errado: quem confirma precisa saber.
-  const numero = (x: unknown) => /\d+/.exec(String(x ?? ''))?.[0];
-  const avisos = v.unidade_rotulo && numero(lida.ficha.unidade) && numero(lida.ficha.unidade) !== numero(v.unidade_rotulo)
-    ? [`O print mostra a unidade ${lida.ficha.unidade.slice(0, 30)}, mas a venda é da ${v.unidade_rotulo}. Confira se é a ficha certa.`] : [];
+  const avisos = outraUnidade(lida.ficha.unidade, v.unidade_rotulo);
   if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, pronta, faltam, pontos, naoLidos: lida.naoLidos, avisos, opcionaisEmBranco: opcionaisEmBranco(ficha), resumo } };
   if (!pronta) return { status: 400, corpo: { success: false, code: 'ficha_incompleta', faltam, pontos, error: 'A ficha ainda não pode ser gravada: complete ou corrija os pontos.' } };
   const agora = new Date().toISOString();

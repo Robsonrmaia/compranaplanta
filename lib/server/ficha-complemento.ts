@@ -10,7 +10,7 @@ import { fichaCompleta } from './areias-valores.js';
 import { lerVenda, podeAprovar, type Resultado } from './assinatura.js';
 import { soDigitos } from '../shared/cpf.js';
 import { GERAIS, geraisEmBranco, naoCabem, rotulo, visivel } from './areias-campos.js';
-import { CONFIRMAM, ehFichaAreias, lerFicha, mesmaPessoa } from './ficha-equipe.js';
+import { CONFIRMAM, ehFichaAreias, lerFicha, mesmaPessoa, outraUnidade } from './ficha-equipe.js';
 
 const DA_IMOBILIARIA = new Set(['torre', 'gerente', 'corretor']);
 const vazio = (v: unknown) => !String(v ?? '').trim();
@@ -40,6 +40,9 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   if ('erro' in lida) return erro(400, 'ficha_invalida', lida.erro);
   const v = await lerVenda(vendaId);
   if (!v) return erro(404, 'nao_encontrada', 'Venda não encontrada.');
+  // No print, a unidade serve só para conferir se é a ficha certa.
+  const avisosPrint = entrada.soEmBranco === true ? outraUnidade(lida.ficha.unidade, v.unidade_rotulo) : [];
+  if (entrada.soEmBranco === true && v.unidade_rotulo?.trim()) delete lida.ficha.unidade;
   if ('unidade' in lida.ficha && v.unidade_rotulo?.trim()) return erro(400, 'unidade', 'A unidade vem da venda e não muda por aqui.');
   if (!ehFichaAreias(v.empreendimento_nome)) return erro(409, 'empreendimento', 'Este modelo de ficha é só do Residencial Areias do Sul.');
   const motivo = ['enviada', 'em_analise'].includes(v.status) ? podeAprovar(v, Date.now()) : 'Esta venda não aceita mais mudanças na ficha.';
@@ -51,8 +54,10 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   }
 
   const atual = v.dados.areias as Record<string, string>;
+  // Nome do 2º proponente vazio é o pedido para retirá-lo, mesmo que só haja dados soltos dele.
+  const retirar = lida.ficha['conjuge.nome'] === '' && temSegundo(atual) && !casalAreias(lida.ficha['titular.estado'] ?? atual['titular.estado']);
   const mudou = Object.keys(lida.ficha).filter(k => lida.ficha[k] !== String(atual[k] ?? '').trim() && (entrada.soEmBranco !== true || vazio(atual[k])));
-  if (!mudou.length) return erro(409, 'nada_mudou', 'A ficha já está com esses dados.', { naoLidos: lida.naoLidos });
+  if (!mudou.length && !retirar) return erro(409, 'nada_mudou', 'A ficha já está com esses dados.', { naoLidos: lida.naoLidos });
   const daEquipe = new Set<string>(Array.isArray(v.dados.camposEquipe) ? v.dados.camposEquipe : []);
   const autorizado = entrada.clienteAutorizou === true;
   if (atual.confirmacao !== 'equipe' && !autorizado) {
@@ -61,9 +66,9 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   }
   const nova: Record<string, string> = { ...atual };
   for (const k of mudou) { if (lida.ficha[k]) nova[k] = lida.ficha[k]; else delete nova[k]; }
-  const avisos: string[] = [];
+  const avisos: string[] = [...avisosPrint];
   if (!temSegundo(atual) && temSegundo(nova)) avisos.push('A proposta passa a ter um 2º proponente, que também vai assinar.');
-  if (temSegundo(atual) && lida.ficha['conjuge.nome'] === '' && !casalAreias(nova['titular.estado'])) {
+  if (retirar) {
     const doCliente = atual.confirmacao === 'equipe' || autorizado ? [] : Object.keys(atual).filter(k => k.startsWith('conjuge.') && !vazio(atual[k]) && !daEquipe.has(k));
     if (doCliente.length) return erro(409, 'declarado_pelo_cliente', 'O cliente informou dados do 2º proponente: ele só sai se o próprio cliente pediu: confirme com ele e repita informando que o cliente autorizou.');
     // Sem 2º proponente, o que sobrou dele sairia impresso sem assinatura.
@@ -99,7 +104,7 @@ export async function completarFicha(vendaId: string, entrada: Complemento, por:
   const ajustes = [...anteriores, { por, em: new Date().toISOString(), campos: mudou, ...(autorizado ? { clienteAutorizou: true } : {}),
     // O valor antigo fica só no banco, para desfazer um engano; sai junto com os dados na eliminação.
     antes: Object.fromEntries(mudou.filter(k => !vazio(atual[k])).map(k => [k, atual[k]])) }].slice(-50);
-  const camposEquipe = [...new Set([...daEquipe, ...(atual.confirmacao === 'equipe' ? [] : mudou.filter(k => !DA_IMOBILIARIA.has(k)))])];
+  const camposEquipe = [...new Set([...daEquipe, ...(atual.confirmacao === 'equipe' ? [] : mudou.filter(k => !DA_IMOBILIARIA.has(k) && vazio(atual[k])))])];
   const { data, error } = await getServerSupabase().from('compra_vendas')
     .update({ dados: { ...v.dados, areias: nova, ajustes, ...(camposEquipe.length ? { camposEquipe } : {}) } })
     .eq('id', v.id).eq('status', v.status).eq('atualizado_em', v.atualizado_em)

@@ -317,7 +317,7 @@ let donoRascunho='',esperaRascunho=0;
 const camposDoCliente=()=>{const o={};for(const el of form.querySelectorAll('input[name],textarea[name]')){
  if(['empreendimento','imob'].includes(el.name)||/^r\d+c\d$|^(dia|obs)$/.test(el.name)||!el.name)continue;
  if(['checkbox','radio'].includes(el.type)){if(el.checked)o[el.name]=o[el.name]?o[el.name]+'|'+el.value:el.value;else o[el.name]??=''}else o[el.name]=el.value}return o};
-function guardarRascunho(){clearTimeout(esperaRascunho);if(!donoRascunho)return;try{sessionStorage.setItem(RASCUNHO,JSON.stringify({dono:donoRascunho,campos:camposDoCliente()}))}catch{}}
+function guardarRascunho(){clearTimeout(esperaRascunho);if(!donoRascunho||!mexeu)return;try{sessionStorage.setItem(RASCUNHO,JSON.stringify({dono:donoRascunho,campos:camposDoCliente()}))}catch{}}
 function abrirRascunho(dono){
  let voltou=false;
  try{const s=JSON.parse(sessionStorage.getItem(RASCUNHO)||'null');
@@ -405,8 +405,9 @@ function aplicarConvite(dados){
  const a=dados?.acesso;
  access=a&&/^[\w-]{43}$/.test(a.token)&&/^\d{8}$/.test(a.codigo)?{token:a.token,codigo:a.codigo}:null;
  if(access){abrirPortao();$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true;
-  const dono=[(dados.campos?.['titular.nome']||'').trim().split(/\s+/)[0].toLowerCase(),dados.campos?.unidade||''].join('|');
-  if(abrirRascunho(dono)){puxar();saudar();$('guide').textContent='Recuperamos o que você já tinha preenchido nesta aba. Confira e toque em Enviar no final.'}}
+  // O dono é a venda (código opaco do servidor): o rascunho de uma pessoa nunca abre para outra.
+  const dono=typeof dados.rascunho==='string'&&/^[a-f0-9]{32}$/.test(dados.rascunho)?dados.rascunho:'';
+  if(dono&&abrirRascunho(dono)){puxar();saudar();$('guide').textContent='Recuperamos o que você já tinha preenchido nesta aba. Confira e toque em Enviar no final.'}}
 }
 // Convite do Areias aberto na mesma aba (o link leva o código): a página do convite deixou os dados nesta aba.
 // Vale mesmo com window.opener (alguns apps abrem o link assim); o caminho antigo por postMessage continua.
@@ -587,6 +588,7 @@ $('send').onclick=async()=>{
   if(!r.ok||result.success!==true){
    if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
    if(result.code==='dados_incoerentes'&&Array.isArray(result.pontos)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.pontos.map(x=>x&&x.campo&&field(x.campo)?{name:x.campo,rotulo:String(x.texto||'')}:String(x?.texto||'')),'corrigir');return}
+   if(result.code==='ja_recebida'){msg.textContent=result.error;return}
    if(result.code==='convite_indisponivel'){
     // Link vencido ou trocado no meio do preenchimento: aceita o link novo aqui mesmo, sem perder a ficha.
     access=null;$('link').value=$('code').value='';$('access').hidden=false;

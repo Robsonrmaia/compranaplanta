@@ -35,7 +35,7 @@ export function camposAreias(ficha: Ficha, convite: DadosConvite) {
 export function irParaAreias(convite: DadosConvite, acesso: Acesso) {
   const campos = camposAreias(fichaInicial(convite.inicio), convite);
   try {
-    sessionStorage.setItem(CHAVE_AREIAS, JSON.stringify({ campos, acesso }));
+    sessionStorage.setItem(CHAVE_AREIAS, JSON.stringify({ campos, acesso, rascunho: convite.rascunho }));
   } catch {
     return false;
   }

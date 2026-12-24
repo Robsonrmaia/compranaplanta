@@ -38,7 +38,7 @@ async function handler(req: any, res: any) {
   const ficha = semValores(recebida) as Record<string, string>;
   if (Object.values(ficha).some(v=>typeof v !== 'string') || ficha.confirmacao !== 'sim' ||
       !ficha['titular.nome']?.trim() || !/^\d{11}$/.test((ficha['titular.cpf']||'').replace(/[.\s-]/g,'')) ||
-      !/^\d{10,13}$/.test((ficha['titular.whatsapp']||'').replace(/\D/g,''))) {
+      !ficha['titular.whatsapp']?.trim()) {
     return res.status(400).json({success:false,error:'Confira nome, CPF, celular com DDD e confirmação.'});
   }
   const faltam = pendenciasAreias(ficha, { semValores: true });
@@ -62,7 +62,14 @@ async function handler(req: any, res: any) {
   }
   const {data,error}=await getServerSupabase().rpc('compra_receber_areias',{p_hash:hash,p_ficha:ficha});
   if(error) return res.status(503).json({success:false,error:'Não foi possível confirmar o recebimento. Tente novamente.'});
-  if(data !== true) return res.status(409).json(INDISPONIVEL);
+  if(data !== true) {
+    // Pode ser a segunda tentativa de uma ficha que já chegou (a primeira resposta se perdeu): não pedir link novo.
+    const aberto=await getServerSupabase().rpc('compra_abrir_convite',{p_token_hash:hash});
+    const convite=Array.isArray(aberto.data)?aberto.data[0]:aberto.data;
+    if(!aberto.error&&convite?.ja_enviado===true) return res.status(409).json({success:false,code:'ja_recebida',error:'Sua ficha já foi recebida pela Sonho & Mar. Se quiser mudar algum dado, fale com a equipe.'});
+    if(!aberto.error&&convite?.expira_em) return res.status(409).json({success:false,code:'nao_recebida',error:'Não foi possível receber a ficha. Confira a unidade ou fale com a equipe da Sonho & Mar.'});
+    return res.status(409).json(INDISPONIVEL);
+  }
   // O aviso à equipe nunca desfaz nem atrasa muito o recebimento: falha só fica no registro.
   await avisarFichaRecebida(hash, ficha, req);
   return res.status(200).json({success:true});
