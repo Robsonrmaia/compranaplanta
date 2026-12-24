@@ -5,7 +5,8 @@
 // As respostas nunca trazem CPF, RG, renda ou endereço: só o que falta, o que corrigir e um resumo mascarado.
 import { getServerSupabase } from './supabase.js';
 import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
-import { conferenciaAreias } from './areias-conferencia.js';
+import { conferenciaAreias, dataReal } from './areias-conferencia.js';
+import { OPCOES } from './ajuda.js';
 import { semValores } from './areias-valores.js';
 import { soDigitos } from '../shared/cpf.js';
 import { lerVenda, type Resultado } from './assinatura.js';
@@ -13,8 +14,13 @@ import { lerVenda, type Resultado } from './assinatura.js';
 export const REGIMES = ['Comunhão parcial de bens', 'Comunhão universal de bens', 'Separação total de bens', 'União estável'];
 const PESSOA = ('nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa '
   + 'admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email').split(' ');
-const CAMPOS = new Set(['unidade', 'torre', 'gerente', 'corretor', ...['titular.', 'conjuge.'].flatMap(p => PESSOA.map(c => p + c))]);
-const CONFIRMAM = new Set(['gisele', 'robson']);
+/** Dados gerais, fora das pessoas e dos valores: não são documentos e podem aparecer no resumo. */
+export const GERAIS: Record<string, string> = { torre: 'torre', gerente: 'gerente', corretor: 'corretor',
+  hora: 'melhor horário de contato', meio: 'melhor meio de contato', destino: 'endereço de correspondência',
+  extrahora: 'horário (especificar)', extrameio: 'meio de contato (especificar)', extradestino: 'correspondência (especificar)',
+  local: 'local', data: 'data da proposta' };
+const CAMPOS = new Set(['unidade', ...Object.keys(GERAIS), ...['titular.', 'conjuge.'].flatMap(p => PESSOA.map(c => p + c))]);
+export const CONFIRMAM = new Set(['gisele', 'robson']);
 
 const semAcento = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const palavras = (v: unknown) => semAcento(String(v ?? '')).split(/[^\p{L}]+/u).filter(p => p.length > 2);
@@ -25,8 +31,27 @@ function dataIso(v: string) {
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : v;
 }
 
-/** Lê o texto JSON da ficha. Só os campos pessoais conhecidos passam; o resto é recusado. */
-export function lerFicha(texto: unknown): { ficha: Record<string, string> } | { erro: string } {
+export const ehFichaAreias = (nome: unknown) => ['residencial areias do sul', 'areias do sul'].includes(semAcento(String(nome ?? '')));
+export const visivel = (v: string) => v.replaceAll('|', ', ');
+/** Dados gerais sem preencher, para a equipe não descobrir a falta só no PDF. */
+export const geraisEmBranco = (f: Record<string, unknown>) =>
+  Object.entries(GERAIS).filter(([k]) => !k.startsWith('extra') && !String(f[k] ?? '').trim() && !String(f['extra' + k] ?? '').trim()).map(([, r]) => r);
+
+// Como as pessoas escrevem as opções da parte 03, além do texto exato do formulário.
+const APELIDOS: Record<string, Record<string, string>> = {
+  hora: { comercial: 'Horário comercial' },
+  meio: { 'telefone comercial': 'Fone comercial', 'telefone residencial': 'Fone residencial', email: 'E-mail' },
+  destino: { 'endereco residencial': 'Residencial', 'endereco comercial': 'Comercial' },
+};
+/** Marcações da parte 03: uma ou mais opções do formulário, separadas por | , ; ou /. */
+function lerOpcoes(campo: string, v: string): string | null {
+  const achadas = v.split(/[|,;/]/).map(x => x.trim()).filter(Boolean)
+    .map(x => OPCOES[campo].find(o => semAcento(o) === semAcento(x)) ?? APELIDOS[campo][semAcento(x)]);
+  return achadas.length && achadas.every(Boolean) ? OPCOES[campo].filter(o => achadas.includes(o)).join('|') : null;
+}
+
+/** Lê o texto JSON da ficha. Só os campos conhecidos passam; o resto é recusado. Com vazios, "" fica (serve para limpar). */
+export function lerFicha(texto: unknown, vazios = false): { ficha: Record<string, string> } | { erro: string } {
   let bruto: unknown;
   try { bruto = JSON.parse(String(texto ?? '')); } catch { return { erro: 'Ficha em formato inválido.' }; }
   if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return { erro: 'Ficha em formato inválido.' };
@@ -35,12 +60,19 @@ export function lerFicha(texto: unknown): { ficha: Record<string, string> } | { 
     if (!CAMPOS.has(k)) return { erro: 'A ficha tem um campo desconhecido.' };
     if (typeof v !== 'string' || v.length > 200 || /[<>\x00-\x1f\x7f]/.test(v)) return { erro: 'A ficha tem um texto inválido ou grande demais.' };
     const t = v.replace(/\s+/g, ' ').trim();
-    if (!t) continue;
+    if (!t) { if (vazios) ficha[k] = ''; continue; }
     if (k.endsWith('.nascimento')) ficha[k] = dataIso(t);
     else if (k.endsWith('.regime')) {
       const r = REGIMES.find(x => semAcento(x) === semAcento(t) || semAcento(x).startsWith(semAcento(t)));
       if (!r) return { erro: 'Regime de comunhão desconhecido. Use: ' + REGIMES.join(', ') + '.' };
       ficha[k] = r;
+    } else if (k in APELIDOS) {
+      const o = lerOpcoes(k, t);
+      if (!o) return { erro: `Opção desconhecida em ${GERAIS[k]}. Use: ${OPCOES[k].join(', ')}.` };
+      ficha[k] = o;
+    } else if (k === 'data') {
+      if (!dataReal(dataIso(t))) return { erro: 'Data da proposta inválida. Use DD/MM/AAAA.' };
+      ficha[k] = dataIso(t);
     } else ficha[k] = t;
   }
   return { ficha };
@@ -59,7 +91,9 @@ export function resumoFicha(f: Record<string, string>) {
     cpf: f[p + '.cpf'] ? 'Final ' + soDigitos(f[p + '.cpf']).slice(-2) : null,
     celular: f[p + '.whatsapp'] ? 'Final ' + soDigitos(f[p + '.whatsapp']).slice(-4) : null,
   });
-  return { unidade: f.unidade || null, corretor: f.corretor || null, gerente: f.gerente || null, titular: pessoa('titular'), segundo: temSegundo(f) ? pessoa('conjuge') : null };
+  return { unidade: f.unidade || null, corretor: f.corretor || null, gerente: f.gerente || null, titular: pessoa('titular'), segundo: temSegundo(f) ? pessoa('conjuge') : null,
+    outras: Object.fromEntries(Object.entries(GERAIS).filter(([k]) => f[k] && k !== 'corretor' && k !== 'gerente').map(([k, r]) => [r, visivel(f[k])])),
+    emBranco: geraisEmBranco(f) };
 }
 
 /** Confere (sem gravar) ou grava a ficha transcrita pela equipe. Só grava completa, coerente e confirmada. */
@@ -69,7 +103,7 @@ export async function fichaPelaEquipe(vendaId: string, texto: unknown, por: stri
   if ('erro' in lida) return { status: 400, corpo: { success: false, code: 'ficha_invalida', error: lida.erro } };
   const v = await lerVenda(vendaId);
   if (!v) return { status: 404, corpo: { success: false, error: 'Venda não encontrada.' } };
-  if (!['residencial areias do sul', 'areias do sul'].includes(semAcento(String(v.empreendimento_nome ?? '')))) {
+  if (!ehFichaAreias(v.empreendimento_nome)) {
     return { status: 409, corpo: { success: false, code: 'empreendimento', error: 'Este modelo de ficha é só do Residencial Areias do Sul.' } };
   }
   if (v.status !== 'aguardando_cliente' || v.dados?.areias) {

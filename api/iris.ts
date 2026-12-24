@@ -13,7 +13,8 @@ import { origemEsperada } from '../lib/server/session.js';
 import { criar } from './vendas.js';
 import { aprovarAssinatura, definirValores, previaAssinatura, situacaoAssinatura } from '../lib/server/assinatura.js';
 import { fichaCompleta } from '../lib/server/areias-valores.js';
-import { fichaPelaEquipe } from '../lib/server/ficha-equipe.js';
+import { completarFicha } from '../lib/server/ficha-complemento.js';
+import { fichaPelaEquipe, geraisEmBranco } from '../lib/server/ficha-equipe.js';
 import { pdfDaFicha } from '../lib/server/ficha-pdf.js';
 import { mensagemConvite } from '../src/convite/mensagem.js';
 
@@ -38,6 +39,9 @@ const ACOES: Record<string, readonly string[]> = {
   // Ficha que o cliente preencheu fora do link (PDF, papel): conferir não grava; registrar exige confirmadoPor.
   conferir_ficha: ['action', 'vendaId', 'ficha'],
   registrar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
+  // Completar ou corrigir uma ficha já recebida, antes da assinatura: conferir não grava.
+  conferir_complemento: ['action', 'vendaId', 'ficha'],
+  completar_ficha: ['action', 'vendaId', 'ficha', 'confirmadoPor'],
   // PDF da ficha completa: só a pedido da Gisele ou do Robson.
   pdf_ficha: ['action', 'vendaId', 'pedidoPor'],
   criar_convite: ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias',
@@ -60,7 +64,7 @@ function resumoVenda(req: any, v: any) {
   return {
     vendaId: v.id, cliente: primeiroNome(v.cliente_nome), unidade: v.unidade_rotulo || null, status: v.status,
     criadaEm: v.criado_em, fichaRecebidaEm: v.enviada_em || null, fichaPelaEquipe: v.origem?.meio === 'equipe', convite: situacaoConvite(v.compra_convites),
-    ...(areias && { pendencias: pendenciasAreias(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
+    ...(areias && { pendencias: pendenciasAreias(areias), emBranco: geraisEmBranco(areias), total: totalProposta(areias) || null, segundoProponente: Boolean(areias['conjuge.nome']),
       valoresDefinidos: Boolean(v.valores?.campos), valoresPor: v.valores?.definidosPor || null }),
     assinatura: situacaoAssinatura(v.assinatura),
     painel: v.enviada_em ? painel(req, v.id) : null,
@@ -156,6 +160,16 @@ async function handler(req: any, res: any) {
       }
       if (gravar) console.info(JSON.stringify({ ctx: 'iris registrar ficha', confirmadoPor: b.confirmadoPor }));
       const r = await fichaPelaEquipe(b.vendaId, b.ficha, gravar ? b.confirmadoPor : '', !gravar);
+      return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
+    }
+    if (b.action === 'conferir_complemento' || b.action === 'completar_ficha') {
+      if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
+      const gravar = b.action === 'completar_ficha';
+      if (gravar && b.confirmadoPor !== 'gisele' && b.confirmadoPor !== 'robson') {
+        return res.status(400).json({ success: false, error: 'Mostre as mudanças, peça a confirmação e informe confirmadoPor.' });
+      }
+      if (gravar) console.info(JSON.stringify({ ctx: 'iris completar ficha', confirmadoPor: b.confirmadoPor, vendaId: b.vendaId }));
+      const r = await completarFicha(b.vendaId, b.ficha, gravar ? b.confirmadoPor : '', !gravar);
       return res.status(r.status).json(r.corpo.gravado ? { ...r.corpo, painel: painel(req, b.vendaId) } : r.corpo);
     }
     if (b.action === 'pdf_ficha') {
