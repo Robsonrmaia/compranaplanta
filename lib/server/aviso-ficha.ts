@@ -33,22 +33,47 @@ export function resumoAviso(f: Record<string, unknown>, vendaId: string | null, 
   };
 }
 
-export async function avisarFichaRecebida(hash: string, ficha: Record<string, unknown>, req: any) {
+async function enviarAviso(corpo: Record<string, unknown>, prazoMs = 5000) {
   const url = process.env.COMPRA_AVISO_URL?.trim();
   const token = process.env.COMPRA_AVISO_TOKEN?.trim();
   if (!url || !token || !/^https:\/\//.test(url)) return false;
+  const controle = new AbortController();
+  const prazo = setTimeout(() => controle.abort(), prazoMs);
+  try {
+    const r = await fetch(url, { method: 'POST', signal: controle.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Compra-Aviso': token }, body: JSON.stringify(corpo) });
+    if (!r.ok) { logErro('aviso ficha', { code: 'AV' + String(r.status).slice(0, 3) }); return false; }
+    return true;
+  } catch {
+    logErro('aviso ficha', { code: 'FALHA' });
+    return false;
+  } finally { clearTimeout(prazo); }
+}
+
+const TEXTOS_ASSINATURA = {
+  auto_close: ['✅ Proposta assinada por todos: Areias do Sul', 'O documento assinado está no ClickSign.'],
+  refusal: ['⚠️ Assinatura recusada: Areias do Sul', 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign e fale com o cliente.'],
+  deadline: ['⚠️ Prazo de assinatura encerrado: Areias do Sul', 'Confira no ClickSign quem assinou: pode faltar alguém.'],
+  cancel: ['⚠️ Documento cancelado no ClickSign: Areias do Sul', 'A proposta não será mais assinada por este documento.'],
+  close: ['⚠️ Documento encerrado manualmente no ClickSign: Areias do Sul', 'Confira lá quem assinou: pode faltar alguém.'],
+  falhou: ['⚠️ O envio para assinatura parou no meio: Areias do Sul', 'Confira no ClickSign antes de tentar de novo: o documento pode já existir lá.'],
+} as const;
+
+/** Resultado da assinatura para a equipe: primeiro nome, unidade e o link do painel. */
+export function avisarAssinatura(evento: keyof typeof TEXTOS_ASSINATURA, v: { id: string; cliente_nome?: string; unidade_rotulo: string | null; dados: any }, req: any, prazoMs?: number) {
+  const origem = origemEsperada(req);
+  const unidade = curto(v.unidade_rotulo || v.dados?.areias?.unidade, 60), painel = origem ? origem + '/areias-do-sul.html#painel-' + v.id : '';
+  const cliente = primeiroNome(v.cliente_nome || v.dados?.areias?.['titular.nome']), [titulo, orientacao] = TEXTOS_ASSINATURA[evento];
+  return enviarAviso({ tipo: 'assinatura', evento, vendaId: v.id, cliente, unidade, painel,
+    texto: [titulo, cliente + (unidade ? ' · unidade ' + unidade : ''), orientacao, painel && 'Painel: ' + painel].filter(Boolean).join('\n') }, prazoMs);
+}
+
+export async function avisarFichaRecebida(hash: string, ficha: Record<string, unknown>, req: any) {
+  if (!process.env.COMPRA_AVISO_URL?.trim() || !process.env.COMPRA_AVISO_TOKEN?.trim()) return false;
   try {
     const { data } = await getServerSupabase().from('compra_vendas').select('id,compra_convites!inner(id)')
       .eq('compra_convites.token_hash', hash).maybeSingle();
-    const corpo = resumoAviso(ficha, data?.id ?? null, origemEsperada(req));
-    const controle = new AbortController();
-    const prazo = setTimeout(() => controle.abort(), 5000);
-    try {
-      const r = await fetch(url, { method: 'POST', signal: controle.signal,
-        headers: { 'Content-Type': 'application/json', 'X-Compra-Aviso': token }, body: JSON.stringify(corpo) });
-      if (!r.ok) { logErro('aviso ficha', { code: 'AV' + String(r.status).slice(0, 3) }); return false; }
-      return true;
-    } finally { clearTimeout(prazo); }
+    return await enviarAviso(resumoAviso(ficha, data?.id ?? null, origemEsperada(req)));
   } catch {
     logErro('aviso ficha', { code: 'FALHA' });
     return false;

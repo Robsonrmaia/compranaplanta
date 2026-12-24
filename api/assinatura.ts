@@ -1,7 +1,8 @@
 import { rota } from '../lib/server/http.js';
 import { logErro } from '../lib/server/log.js';
 import { ehUuid } from '../lib/server/vendas.js';
-import { registrarRetorno, retornoAutorizado } from '../lib/server/assinatura.js';
+import { lerVenda, registrarRetorno, retornoAutorizado } from '../lib/server/assinatura.js';
+import { avisarAssinatura } from '../lib/server/aviso-ficha.js';
 
 /**
  * Retorno do n8n durante o envio da proposta ao ClickSign (servidor para servidor, cabeçalho
@@ -19,6 +20,10 @@ async function handler(req: any, res: any) {
   try {
     const r = await registrarRetorno(vendaId, tentativa, etapa, { documento, erro });
     if (!r.ok) return res.status(409).json({ success: false, seguir: false, motivo: r.motivo });
+    if (etapa === 'falhou' && !r.repetido) {
+      // A falha já está gravada: o aviso à equipe não pode desfazer nem repetir isso.
+      try { const v = await lerVenda(vendaId); if (v) await avisarAssinatura('falhou', v, req); } catch (e) { logErro('assinatura aviso', e); }
+    }
     return res.status(200).json({ success: true, seguir: true });
   } catch (e) {
     const diagnostico = logErro('assinatura retorno', e);

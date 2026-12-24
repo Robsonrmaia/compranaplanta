@@ -26,7 +26,13 @@ export type Assinatura = {
   falhouEm?: Etapa;
   /** A Gisele conferiu no ClickSign e liberou um novo envio. */
   liberadaEm?: string;
+  /** Último aviso do ClickSign que não é a assinatura de todos (recusa, prazo, cancelamento ou encerramento manual). */
+  ocorrencia?: { tipo: Ocorrencia; em: string };
+  /** Avisos do ClickSign já repassados à equipe: a repetição do mesmo não avisa de novo. */
+  avisados?: EventoClicksign[];
 };
+export type Ocorrencia = 'refusal' | 'deadline' | 'cancel' | 'close';
+export type EventoClicksign = 'auto_close' | Ocorrencia;
 export type Signatario = { nome: string; cpf: string; nascimento: string; celular: string; email: string; papel: 'titular' | 'segundo' };
 
 /** Sem retorno do n8n depois deste prazo, a Gisele pode aprovar de novo (o retorno antigo é recusado). */
@@ -68,15 +74,18 @@ export async function lerVenda(vendaId: string): Promise<Venda | null> {
   return (data as Venda) || null;
 }
 
+/** O documento não recebe mais assinaturas e nem todos assinaram: um novo envio pode ser liberado. Recusa não encerra. */
+const encerrada = (a: Assinatura) => a.estado !== 'assinada' && ['cancel', 'deadline', 'close'].includes(a.ocorrencia?.tipo ?? '');
+
 /** Situação para o painel e para a Íris, sem dados pessoais. */
 export function situacaoAssinatura(a: Assinatura | null | undefined, agora = Date.now()) {
   if (!a || typeof a !== 'object') return null;
   const parada = (a.estado === 'enviando' || a.estado === 'iniciada' || a.estado === 'documento') && agora - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS;
   const liberada = !!a.liberadaEm || (a.estado === 'falhou' && a.falhouEm === 'enviando');
   // Precisa da conferência no ClickSign: começou lá e parou sem confirmar o resultado.
-  const conferir = !liberada && (a.estado === 'falhou' || (a.estado === 'iniciada' && parada) || (a.estado === 'documento' && parada));
+  const conferir = !liberada && (encerrada(a) || a.estado === 'falhou' || (a.estado === 'iniciada' && parada) || (a.estado === 'documento' && parada));
   return { estado: a.estado, aprovadaPor: a.aprovadaPor, aprovadaEm: a.aprovadaEm, atualizadaEm: a.atualizadaEm,
-    comDocumento: !!a.documento, erro: a.erro || null, parada, liberada, conferir };
+    comDocumento: !!a.documento, erro: a.erro || null, parada, liberada, conferir, ocorrencia: a.estado === 'assinada' ? null : a.ocorrencia?.tipo ?? null };
 }
 
 /** Pode (re)aprovar? Só sem documento criado: nunca arrisca dois documentos no ClickSign. */
@@ -249,6 +258,8 @@ export async function registrarRetorno(vendaId: string, tentativa: string, etapa
     if (!v || !a || a.tentativa !== tentativa) return { ok: false, motivo: 'tentativa' };
     // Repetir "iniciada" nunca autoriza: o n8n só cria o documento com a primeira confirmação.
     if (a.estado === etapa) return etapa === 'iniciada' ? { ok: false, motivo: 'repetido' } : { ok: true, repetido: true };
+    // O ClickSign pode avisar a assinatura antes de o n8n terminar os retornos dele.
+    if (etapa === 'enviada' && a.estado === 'assinada') return { ok: true, repetido: true };
     if (!TRANSICOES[etapa].includes(a.estado)) return { ok: false, motivo: 'ordem' };
     if (etapa === 'assinada' && extra.documento && a.documento !== extra.documento) return { ok: false, motivo: 'documento' };
     if (a.estado === 'enviando' && etapa === 'iniciada' && Date.now() - Date.parse(a.atualizadaEm) > PRAZO_SEM_RETORNO_MS) return { ok: false, motivo: 'expirada' };
@@ -258,6 +269,37 @@ export async function registrarRetorno(vendaId: string, tentativa: string, etapa
     if (await gravar(v, nova)) return { ok: true };
   }
   return { ok: false, motivo: 'concorrencia' };
+}
+
+/**
+ * Aviso vindo direto do ClickSign, pela chave do documento. Só "auto_close" (última assinatura feita) vira
+ * "assinada": no fim do prazo o ClickSign também finaliza documento em que só um dos proponentes assinou.
+ * Devolve o que avisar à equipe, ou null quando não é nosso documento ou já foi avisado.
+ */
+export async function registrarClicksign(documento: string, evento: EventoClicksign, em: string) {
+  for (let i = 0; i < 3; i++) {
+    const { data, error } = await getServerSupabase().from('compra_vendas').select('id')
+      .eq('dados->assinatura->>documento', documento).maybeSingle();
+    if (error) throw error;
+    const v = data ? await lerVenda((data as { id: string }).id) : null;
+    const a: Assinatura | undefined = v?.dados?.assinatura;
+    if (!v || !a || a.documento !== documento || a.avisados?.includes(evento)) return null;
+    if (a.estado === 'assinada' && evento !== 'auto_close') return null;
+    const jaGravado = evento === 'auto_close' ? a.estado === 'assinada' : a.ocorrencia?.tipo === evento;
+    if (jaGravado) return v;
+    const nova: Assinatura = { ...a, atualizadaEm: new Date().toISOString(),
+      ...(evento === 'auto_close' ? { estado: 'assinada' as const } : { ocorrencia: { tipo: evento, em } }) };
+    if (await gravar(v, nova)) return v;
+  }
+  throw new Error('concorrencia');
+}
+
+/** Depois que a equipe foi avisada. Se isto falhar, o pior caso é um aviso repetido. */
+export async function marcarAvisado(vendaId: string, documento: string, evento: EventoClicksign) {
+  const v = await lerVenda(vendaId);
+  const a: Assinatura | undefined = v?.dados?.assinatura;
+  if (!v || !a || a.documento !== documento) return;
+  await gravar(v, { ...a, avisados: [...new Set([...(a.avisados ?? []), evento])] });
 }
 
 const sha = (v: string) => createHash('sha256').update(v).digest();
@@ -271,13 +313,13 @@ export function retornoAutorizado(req: any) {
 const LIBERAVEIS: Etapa[] = ['iniciada', 'documento', 'falhou'];
 /**
  * A Gisele conferiu no ClickSign (e cancelou lá o documento, se havia) e libera um novo envio.
- * Não vale para proposta já enviada ou assinada.
+ * Não vale para proposta assinada, nem para a enviada que o ClickSign não informou como encerrada.
  */
 export async function liberarAssinatura(vendaId: string): Promise<Resultado> {
   const v = await lerVenda(vendaId);
   const a: Assinatura | undefined = v?.dados?.assinatura;
   if (!v || !a) return { status: 404, corpo: { success: false, error: 'Não há envio para liberar.' } };
-  if (!LIBERAVEIS.includes(a.estado)) return { status: 409, corpo: { success: false, error: 'Este envio não precisa ser liberado.' } };
+  if (!LIBERAVEIS.includes(a.estado) && !encerrada(a)) return { status: 409, corpo: { success: false, error: 'Este envio não precisa ser liberado.' } };
   const agora = new Date().toISOString();
   const nova: Assinatura = { ...a, estado: 'falhou', falhouEm: a.falhouEm ?? a.estado, erro: a.erro || 'LIBERADA', liberadaEm: agora, atualizadaEm: agora };
   if (!(await gravar(v, nova))) return { status: 409, corpo: { success: false, error: 'A venda mudou agora há pouco. Atualize e tente de novo.' } };
