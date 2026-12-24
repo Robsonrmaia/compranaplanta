@@ -19,7 +19,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const b=$input.first().json.body||{};\nif(b.tipo!=='ficha_recebida'||typeof b.texto!=='string')throw new Error('Aviso inválido.');\n// O app já manda só o resumo (primeiro nome, unidade, total e link do painel). Nada de CPF aqui.\nreturn [{json:{texto:b.texto.slice(0,800)}}];"
+    "jsCode": "const b=$input.first().json.body||{};\nif(!['ficha_recebida','assinatura'].includes(b.tipo)||typeof b.texto!=='string')throw new Error('Aviso inválido.');\n// O app já manda só o resumo (primeiro nome, unidade, total e link do painel). Nada de CPF aqui.\nreturn [{json:{texto:b.texto.slice(0,800)}}];"
    },
    "name": "Validar aviso",
    "type": "n8n-nodes-base.code",

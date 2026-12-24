@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 /** Situação da assinatura vinda do servidor (sem dados pessoais). */
 export type SituacaoAssinatura = {
   estado: 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
-  aprovadaPor: string; aprovadaEm: string; atualizadaEm: string; comDocumento: boolean; erro: string | null; parada: boolean;
+  aprovadaPor: string; aprovadaEm: string; atualizadaEm: string; comDocumento: boolean; erro: string | null; parada: boolean; ocorrencia?: 'refusal' | 'deadline' | 'cancel' | 'close' | null;
   liberada: boolean; conferir: boolean;
 } | null;
 
@@ -19,11 +19,19 @@ const dataBr = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reve
 
 const quando = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
+const OCORRENCIAS = {
+  refusal: 'Um dos proponentes recusou assinar. Veja o motivo no ClickSign. Para reenviar, cancele o documento lá.',
+  deadline: 'O prazo de assinatura terminou. Confira no ClickSign quem assinou: pode faltar alguém.',
+  cancel: 'O documento foi cancelado no ClickSign.',
+  close: 'O documento foi encerrado no ClickSign sem confirmar todas as assinaturas. Confira lá quem assinou.',
+};
+
 export function textoSituacao(a: SituacaoAssinatura): string {
   if (!a) return '';
   if (a.estado === 'assinada') return 'Proposta assinada no ClickSign.';
-  if (a.estado === 'enviada') return 'Enviada para assinatura em ' + quando(a.atualizadaEm) + '. Os proponentes receberam o pedido no WhatsApp.';
   if (a.liberada) return 'Novo envio liberado. Você pode aprovar de novo.';
+  if (a.ocorrencia) return OCORRENCIAS[a.ocorrencia];
+  if (a.estado === 'enviada') return 'Enviada para assinatura em ' + quando(a.atualizadaEm) + '. Os proponentes receberam o pedido no WhatsApp.';
   if (a.conferir) return 'O envio começou no ClickSign e parou sem confirmar o resultado. Confira lá se o documento foi criado. Se foi, cancele-o no ClickSign antes de liberar um novo envio.';
   if (a.parada && a.estado === 'enviando') return 'O serviço de assinatura não confirmou o envio. Você pode aprovar de novo.';
   return 'Enviando para assinatura (aprovada em ' + quando(a.aprovadaEm) + ')…';
