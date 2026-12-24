@@ -10,14 +10,15 @@ const K1 = '55555555-5555-4555-8555-555555555555';
 const CHAVE = 'iris-' + 'x'.repeat(40);
 const areias = { unidade: '12', 'titular.nome': 'Paula Teste Lima', 'titular.cpf': '52998224725', 'titular.rg': '12.345.678-9',
   'titular.renda': '10.000,00', 'titular.logradouro': 'Rua Secreta', r0c1: '1', r0c2: '50.000,00' };
-let rpcs: any[] = [];
-const fake = criarFake(({ tabela, terminal }) => {
+let rpcs: any[] = []; let abertas: any[] = []; let venda: any;
+const fake = criarFake(({ tabela, terminal, ops }) => {
   const lanc = { id: L1, slug: 'areias', status: 'publicado', ficha: { nome: 'Residencial Areias do Sul', construtora: 'X' } };
   if (tabela === 'lancamentos') return { data: terminal === 'maybeSingle' ? lanc : [lanc], error: null };
   if (tabela === 'lancamento_unidades') return { data: [{ id: 'u1', unidade: '12', disponivel: true }], error: null };
+  if (tabela === 'compra_vendas' && ops.some(o => o.op === 'eq' && o.args[0] === 'cliente_whatsapp')) return { data: abertas, error: null };
   if (tabela === 'compra_vendas' && terminal === 'lista') return { data: [{ id: V1, unidade_rotulo: '12', cliente_nome: 'Paula Teste Lima', status: 'recebida',
     criado_em: '2026-12-20T10:00:00Z', enviada_em: '2026-12-20T12:00:00Z', areias, compra_convites: [] }], error: null };
-  if (tabela === 'compra_vendas') return { data: { id: V1 }, error: null };
+  if (tabela === 'compra_vendas') return { data: venda, error: null };
   if (tabela === 'applications' || tabela === 'leads') return { data: [], error: null };
   return { data: null, error: { message: 'inesperado' } };
 }, (nome, args) => { rpcs.push({ nome, args }); return { data: [{ venda_id: V1, expira_em: '2026-12-27T12:00:00Z', reaproveitada: false }], error: null }; });
@@ -27,7 +28,7 @@ const { default: handler } = await import('../api/iris.js');
 
 beforeEach(() => {
   process.env.COMPRA_IRIS_TOKEN = CHAVE; process.env.COMPRA_CONVITE_SECRET = SEGREDO; process.env.COMPRA_SESSION_SECRET = SEGREDO;
-  rpcs = []; fake.chamadas.length = 0;
+  rpcs = []; abertas = []; venda = { id: V1 }; fake.chamadas.length = 0;
   definirLimiteStoreParaTestes({ async consumir() { return { permitido: true, tentativas: 1, retryAfter: 0 }; }, async zerar() {} });
 });
 const chamar = async (body: any, chave: string | null = CHAVE) => {
@@ -94,4 +95,29 @@ test('gerar convite funciona com a requisição real do Node, em que os cabeçal
   await handler(req, res);
   assert.equal(res.statusCode, 201);
   assert.match(res.body.link, /^https:\/\/compranaplanta\.vercel\.app\/convite#/);
+});
+
+test('cliente com venda aberta: não abre outra sem pedido; mesma chave segue o fluxo normal', async () => {
+  const pedido = { action: 'criar_convite', chaveIdempotencia: K1, lancamentoId: L1, clienteNome: 'Paula Teste Lima', clienteWhatsapp: '(73) 98888-0001', confirmadoPor: 'robson' };
+  abertas = [{ id: V1, unidade_rotulo: '304', criado_em: '2026-12-20T10:00:00Z', chave_idempotencia: 'outra' }];
+  const r = await chamar(pedido);
+  assert.equal(r.statusCode, 409);
+  assert.equal(r.body.code, 'venda_aberta');
+  assert.deepEqual(r.body.vendas, [{ vendaId: V1, unidade: '304', criadaEm: '2026-12-20T10:00:00Z' }]);
+  assert.equal(rpcs.length, 0);
+  assert.equal((await chamar({ ...pedido, novaVenda: true })).statusCode, 201);
+  abertas[0].chave_idempotencia = K1;
+  assert.equal((await chamar(pedido)).statusCode, 201);
+});
+
+test('novo link para venda que já existe: exige confirmação e só enquanto aguarda a ficha', async () => {
+  venda = { id: V1, status: 'aguardando_cliente', cliente_nome: 'Paula Teste Lima', unidade_rotulo: '304', empreendimento_nome: 'Residencial Areias do Sul' };
+  assert.equal((await chamar({ action: 'novo_link', vendaId: V1 })).statusCode, 400);
+  const r = await chamar({ action: 'novo_link', vendaId: V1, confirmadoPor: 'gisele' });
+  assert.equal(r.statusCode, 200);
+  assert.equal(rpcs[0].nome, 'compra_criar_convite');
+  assert.match(r.body.link, /convite#[\w-]{43}\.\d{8}$/);
+  assert.ok(r.body.mensagem.includes(r.body.link));
+  venda.status = 'enviada';
+  assert.equal((await chamar({ action: 'novo_link', vendaId: V1, confirmadoPor: 'gisele' })).statusCode, 409);
 });

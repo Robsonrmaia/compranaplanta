@@ -12,7 +12,10 @@ export type SituacaoAssinatura = {
 type Previa = {
   podeEnviar: boolean; motivo: string | null; problemas: string[]; unidade: string | null;
   signatarios: { nome: string; papel: string; celular: string; email: string }[]; assinatura: SituacaoAssinatura;
+  versao: string; avisos: string[]; emBranco: string[]; opcionaisEmBranco: string[];
+  valores: { linhas: { parcela: string; quantidade: string; valor: string; total: string; vencimento: string }[]; total: string; dia: string | null; obs: string | null } | null;
 };
+const dataBr = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('/') : v);
 
 const quando = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
@@ -46,10 +49,10 @@ export function EnvioAssinatura({ vendaId, assinatura, aoMudar, aoFalhar }: {
   const confirmar = async () => {
     setOcupado(true); setAviso('');
     try {
-      const r = await api<{ aviso?: string }>('/api/vendas', { method: 'POST', body: { action: 'aprovar_assinatura', vendaId } });
+      const r = await api<{ aviso?: string }>('/api/vendas', { method: 'POST', body: { action: 'aprovar_assinatura', vendaId, versao: previa?.versao } });
       setPrevia(null); setAviso(r.aviso || 'Aprovado. O pedido de assinatura está sendo enviado aos proponentes.');
       aoMudar();
-    } catch (e: any) { setAviso(e?.message || 'Não foi possível enviar.'); }
+    } catch (e: any) { setPrevia(null); setAviso(e?.message || 'Não foi possível enviar.'); }
     finally { setOcupado(false); }
   };
 
@@ -89,6 +92,21 @@ export function EnvioAssinatura({ vendaId, assinatura, aoMudar, aoFalhar }: {
           {previa.podeEnviar && <>
             <p>Assinam pelo WhatsApp, com o PDF da ficha recebida:</p>
             <ul className="ml-4 list-disc">{previa.signatarios.map(s => <li key={s.papel}>{s.nome} ({s.papel}) · celular {s.celular} · {s.email}</li>)}</ul>
+            {previa.valores && (
+              <div>
+                <p>Condições de pagamento, total <strong>{previa.valores.total}</strong>:</p>
+                <ul className="ml-4 list-disc">{previa.valores.linhas.map(l => <li key={l.parcela}>{l.parcela}: {l.quantidade} x R$ {l.valor} · 1º vencimento {dataBr(l.vencimento)}</li>)}</ul>
+                {previa.valores.dia && <p>Vencimento das parcelas: {previa.valores.dia}</p>}
+                {previa.valores.obs && <p>Observações: {previa.valores.obs}</p>}
+              </div>
+            )}
+            {(previa.avisos.length > 0 || previa.emBranco.length > 0 || previa.opcionaisEmBranco.length > 0) && (
+              <div className="text-amber-800">
+                {previa.avisos.map(a => <p key={a}>{a}</p>)}
+                {previa.emBranco.length > 0 && <p>Em branco na ficha: {previa.emBranco.join(', ')}.</p>}
+                {previa.opcionaisEmBranco.map(o => <p key={o} className="text-xs">Opcional em branco, {o}.</p>)}
+              </div>
+            )}
             <p className="text-xs text-slate-600">Ao confirmar, o ClickSign cria o documento e manda o pedido de assinatura no WhatsApp de cada um. Isso não pode ser desfeito por aqui.</p>
           </>}
           <div className="flex flex-wrap gap-2">

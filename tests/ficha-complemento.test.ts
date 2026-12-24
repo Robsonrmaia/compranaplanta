@@ -199,3 +199,28 @@ test('2º proponente informado pelo cliente não é retirado', async () => {
   assert.equal((await completar({ 'conjuge.nome': '' })).body.code, 'declarado_pelo_cliente');
   assert.equal(gravou, null);
 });
+
+test('dado declarado pelo cliente muda se ele pediu, e fica registrado', async () => {
+  venda.dados.areias = { ...base, confirmacao: 'sim' };
+  assert.match((await completar({ 'titular.email': 'nova@exemplo.com' })).body.error, /confirme com ele/);
+  assert.equal((await completar({ 'titular.email': 'nova@exemplo.com' }, 'gisele', { clienteAutorizou: true })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias['titular.email'], 'nova@exemplo.com');
+  assert.equal((gravou as any).dados.ajustes[0].clienteAutorizou, true);
+  assert.equal((gravou as any).dados.ajustes[0].antes['titular.email'], 'paula@exemplo.com');
+});
+
+test('unidade só pode ser corrigida quando a venda não tem unidade', async () => {
+  venda.unidade_rotulo = null;
+  assert.equal((await completar({ unidade: '305' })).statusCode, 200);
+  assert.equal((gravou as any).dados.areias.unidade, '305');
+});
+
+test('print de outra unidade: grava a da venda, mas avisa', async () => {
+  venda.status = 'aguardando_cliente'; venda.dados = {};
+  assert.match((await chamar('conferir_ficha', { ...base, unidade: 'Apto 999' })).body.avisos[0], /unidade Apto 999, mas a venda é da 304/);
+  assert.deepEqual((await chamar('conferir_ficha', { ...base, unidade: '304 cobertura' })).body.avisos, []);
+});
+
+test('qualquer dado do 2º proponente exige os dados completos dele', async () => {
+  assert.match((await completar({ 'conjuge.profissao': 'Contador' })).body.faltam.join(), /2º proponente: nome completo/);
+});

@@ -10,11 +10,13 @@ import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { getServerSupabase } from './supabase.js';
 import { logErro } from './log.js';
 import { origemEsperada } from './session.js';
-import { mascararCpf, soDigitos } from '../shared/cpf.js';
+import { mascararCpf } from '../shared/cpf.js';
+import { celularBr } from '../shared/celular.js';
 import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
 import { conferenciaAreias } from './areias-conferencia.js';
 import { pdfAreias } from './areias-pdf.js';
-import { conferirPlano, fichaCompleta, lerPlano, resumoPlano, type EntradaValores } from './areias-valores.js';
+import { conferirPlano, fichaCompleta, montarPlano, resumoPlano, soValores, type EntradaValores } from './areias-valores.js';
+import { geraisEmBranco, naoCabem, opcionaisEmBranco } from './areias-campos.js';
 
 export type Etapa = 'enviando' | 'iniciada' | 'documento' | 'enviada' | 'falhou' | 'assinada';
 export type Assinatura = {
@@ -33,13 +35,10 @@ const APROVADORES = new Set(['gisele', 'robson', 'painel']);
 
 const txt = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-/** Celular para o ClickSign: DDD + número, sem o 55. */
-const celularClicksign = (v: string) => { const d = soDigitos(v); return d.length >= 12 && d.startsWith('55') ? d.slice(2) : d; };
-
 export function signatariosAreias(f: Record<string, unknown>): Signatario[] {
   const pessoa = (pre: string, papel: Signatario['papel']): Signatario => ({
     nome: txt(f[pre + '.nome']).replace(/\s+/g, ' '), cpf: mascararCpf(txt(f[pre + '.cpf'])), nascimento: txt(f[pre + '.nascimento']),
-    celular: celularClicksign(txt(f[pre + '.whatsapp'])), email: txt(f[pre + '.email']).toLowerCase(), papel,
+    celular: celularBr(txt(f[pre + '.whatsapp'])), email: txt(f[pre + '.email']).toLowerCase(), papel,
   });
   return [pessoa('titular', 'titular'), ...(temSegundo(f) ? [pessoa('conjuge', 'segundo')] : [])];
 }
@@ -56,8 +55,7 @@ export function impedimentos(f: Record<string, unknown>, referencia: Date): stri
   if (faltam.length) return faltam.map(x => 'Falta ' + x);
   const pontos = conferenciaAreias(f, referencia).map(p => p.texto);
   if (pontos.length) return pontos;
-  const pdf = pdfAreias(f);
-  return 'problemas' in pdf ? pdf.problemas : [];
+  return naoCabem(f);
 }
 
 type Venda = { id: string; status: string; atualizado_em: string; enviada_em: string | null; unidade_rotulo: string | null; empreendimento_nome?: string; cliente_nome?: string; dados: any };
@@ -110,10 +108,20 @@ export async function previaAssinatura(vendaId: string) {
   const ficha = fichaCompleta(v.dados) || {};
   const referencia = v.enviada_em ? new Date(v.enviada_em) : new Date();
   const problemas = v.dados?.areias ? impedimentos(ficha, referencia) : [];
+  const signatarios = v.dados?.areias ? signatariosAreias(ficha) : [];
+  // Nada disto impede o envio, mas quem aprova precisa ver: depois da assinatura não dá para mudar.
+  const avisos: string[] = [];
+  if (signatarios.length === 2) {
+    if (signatarios[0].celular && signatarios[0].celular === signatarios[1].celular) avisos.push('Os dois proponentes estão com o mesmo celular: os dois pedidos de assinatura vão para a mesma pessoa.');
+    if (signatarios[0].email && signatarios[0].email === signatarios[1].email) avisos.push('Os dois proponentes estão com o mesmo e-mail.');
+  }
+  const valores = soValores(ficha as Record<string, string>);
   return {
+    versao: v.atualizado_em, avisos, emBranco: v.dados?.areias ? geraisEmBranco(ficha) : [], opcionaisEmBranco: v.dados?.areias ? opcionaisEmBranco(ficha) : [],
+    valores: Object.keys(valores).length ? resumoPlano(valores) : null,
     encontrada: true as const, podeEnviar: !motivo && !problemas.length, motivo, problemas,
     unidade: v.unidade_rotulo || txt(ficha.unidade) || null,
-    signatarios: v.dados?.areias ? signatariosAreias(ficha).map(signatarioVisivel) : [],
+    signatarios: signatarios.map(signatarioVisivel),
     assinatura: situacaoAssinatura(v.dados?.assinatura),
   };
 }
@@ -137,7 +145,8 @@ async function gravar(v: Venda, assinatura: Assinatura, status?: string) {
 
 export type Resultado = { status: number; corpo: Record<string, unknown> };
 
-export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, req: any): Promise<Resultado> {
+/** versao: a da prévia mostrada a quem aprovou. Se a venda mudou depois, a aprovação não vale. As rotas sempre exigem. */
+export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, req: any, versao?: string): Promise<Resultado> {
   if (!APROVADORES.has(aprovadaPor)) return { status: 400, corpo: { success: false, error: 'Informe quem aprovou.' } };
   const cfg = configAssinatura();
   if (!cfg) return { status: 503, corpo: { success: false, code: 'assinatura_nao_configurada', error: 'O envio para assinatura ainda não foi configurado.' } };
@@ -145,8 +154,9 @@ export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, re
   if (!origem) return { status: 400, corpo: { success: false, error: 'Origem do app desconhecida.' } };
   const v = await lerVenda(vendaId);
   if (!v) return { status: 404, corpo: { success: false, error: 'Venda não encontrada.' } };
+  if (versao !== undefined && versao !== v.atualizado_em) return { status: 409, corpo: { success: false, code: 'venda_mudou', error: 'A ficha mudou depois da prévia. Veja a prévia de novo antes de enviar.' } };
   const agora = Date.now();
-  const motivo = podeAprovar(v, agora);
+  const motivo = ['enviada', 'em_analise'].includes(v.status) || !v.dados?.assinatura ? podeAprovar(v, agora) : 'Esta venda não aceita mais envio para assinatura.';
   if (motivo) return { status: 409, corpo: { success: false, code: 'nao_pode_enviar', error: motivo } };
   const ficha = fichaCompleta(v.dados) as Record<string, string>;
   const problemas = impedimentos(ficha, v.enviada_em ? new Date(v.enviada_em) : new Date(agora));
@@ -200,17 +210,22 @@ export async function aprovarAssinatura(vendaId: string, aprovadaPor: string, re
  */
 export async function definirValores(vendaId: string, entrada: EntradaValores, definidosPor: string, apenasConferir: boolean): Promise<Resultado> {
   if (!apenasConferir && !APROVADORES.has(definidosPor)) return { status: 400, corpo: { success: false, error: 'Informe quem confirmou os valores.' } };
-  const plano = lerPlano(entrada);
-  if ('erro' in plano) return { status: 400, corpo: { success: false, code: 'plano_invalido', error: plano.erro } };
   const v = await lerVenda(vendaId);
   if (!v) return { status: 404, corpo: { success: false, error: 'Venda não encontrada.' } };
   const motivo = podeAprovar(v, Date.now());
   if (motivo) return { status: 409, corpo: { success: false, code: 'nao_pode_definir', error: motivo } };
+  if (!apenasConferir && entrada.versao !== v.atualizado_em) {
+    return { status: 409, corpo: { success: false, code: 'venda_mudou', error: 'A venda mudou depois da conferência. Confira os valores de novo antes de gravar.' } };
+  }
+  const plano = montarPlano(entrada, soValores(fichaCompleta(v.dados)));
+  if ('erro' in plano) return { status: 400, corpo: { success: false, code: 'plano_invalido', error: plano.erro } };
   const completa = { ...(fichaCompleta({ ...v.dados, valores: { campos: plano.campos } }) as Record<string, string>) };
-  const pontos = conferirPlano(completa, v.enviada_em ? new Date(v.enviada_em) : new Date());
+  // O PDF é testado já aqui: gravar um texto que não cabe só apareceria na hora de assinar.
+  const jaHavia = naoCabem(v.dados.areias);
+  const pontos = [...conferirPlano(completa, v.enviada_em ? new Date(v.enviada_em) : new Date()), ...naoCabem(completa).filter(x => !jaHavia.includes(x))];
   if (pontos.length) return { status: 400, corpo: { success: false, code: 'plano_incoerente', pontos, error: 'Revise: ' + pontos.slice(0, 3).join('; ') + '.' } };
-  const resumo = resumoPlano(plano.campos);
-  if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, ...resumo } };
+  const resumo = { ...resumoPlano(plano.campos), mudancas: plano.mudancas };
+  if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, ...resumo, versao: v.atualizado_em } };
   const valores = { campos: plano.campos, definidosPor, definidosEm: new Date().toISOString() };
   const { data, error } = await getServerSupabase().from('compra_vendas')
     .update({ dados: { ...v.dados, valores } })

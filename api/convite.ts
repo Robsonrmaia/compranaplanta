@@ -28,7 +28,7 @@ async function handler(req: any, res: any) {
       : consumo;
     if (!limite.permitido) {
       res.setHeader('Retry-After', String(Math.max(1, limite.retryAfter)));
-      return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
+      return res.status(429).json({ success: false, error: `Muitas tentativas. Tente de novo em ${Math.max(1, Math.ceil(limite.retryAfter / 60))} minutos.` });
     }
   } catch (e) {
     const diagnostico = logErro('convite limitador', e);
@@ -44,6 +44,8 @@ async function handler(req: any, res: any) {
   }
   const c = Array.isArray(data) ? data[0] : data;
   if (!c?.expira_em) return res.status(404).json(INDISPONIVEL);
+  // Abriu com o código certo: não conta como tentativa, para quem recarrega a página não ficar bloqueado.
+  try { await obterLimiteStore().zerar('cnp:codigo:' + hashToken(token)); } catch { /* o limite segue valendo */ }
 
   return res.status(200).json({
     success: true,

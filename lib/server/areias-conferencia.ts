@@ -3,6 +3,7 @@
 // pública (public/areias-do-sul.html), que avisa antes do envio; o servidor confere de novo.
 // Mude as duas juntas.
 import { cpfValido, soDigitos } from '../shared/cpf.js';
+import { celularValido } from '../shared/celular.js';
 import { casalAreias, temSegundo } from './areias-obrigatorios.js';
 
 export type Ponto = { campo: string; texto: string };
@@ -39,9 +40,15 @@ export function conferenciaAreias(f: Record<string, unknown>, referencia: Date =
   const add = (campo: string, texto: string) => p.push({ campo, texto });
   const pessoas: [string, string][] = [['titular', '1º proponente'], ...(temSegundo(f) ? [['conjuge', '2º proponente'] as [string, string]] : [])];
   const dataProposta = dataReal(f.data);
-  const base = dataProposta ?? new Date(Date.UTC(referencia.getUTCFullYear(), referencia.getUTCMonth(), referencia.getUTCDate()));
+  // Dia na Bahia (UTC-3): uma ficha enviada às 22h ainda é do mesmo dia.
+  const local = new Date(referencia.getTime() - 3 * 3600_000);
+  const hoje = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+  const base = dataProposta ?? hoje;
+  if (preenchido(f.data) && (!dataProposta || Math.abs(dataProposta.getTime() - hoje.getTime()) > 366 * 86400_000)) add('data', 'Data da proposta: confira o ano');
 
   for (const [pre, rot] of pessoas) {
+    const nome = txt(f[pre + '.nome']);
+    if (nome && nome.split(/\s+/).length < 2) add(pre + '.nome', rot + ': escreva o nome completo, com sobrenome, como no documento');
     const cpf = txt(f[pre + '.cpf']);
     if (cpf && !cpfValido(cpf)) add(pre + '.cpf', rot + ': CPF inválido, confira os dígitos');
     const nasc = f[pre + '.nascimento'];
@@ -55,7 +62,7 @@ export function conferenciaAreias(f: Record<string, unknown>, referencia: Date =
       }
     }
     const cel = txt(f[pre + '.whatsapp']);
-    if (cel && !/^\d{10,13}$/.test(soDigitos(cel))) add(pre + '.whatsapp', rot + ': celular com DDD inválido');
+    if (cel && !celularValido(cel)) add(pre + '.whatsapp', rot + ': celular com DDD e 9 na frente, por exemplo (73) 98888-0001');
     const email = txt(f[pre + '.email']);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) add(pre + '.email', rot + ': e-mail inválido');
     const cep = txt(f[pre + '.cep']);

@@ -80,7 +80,7 @@ const linhaDe = (data: any) => (Array.isArray(data) ? data[0] : data);
 const CAMPOS_CRIAR = ['action', 'chaveIdempotencia', 'lancamentoId', 'unidadeId', 'clienteNome', 'clienteWhatsapp', 'validadeDias', 'email', 'profissao', 'nacionalidade', 'preencherFicha', 'cadastroTermo', 'cadastroReferencia', 'cadastroAutorizado'] as const;
 const CAMPOS_LINK = ['action', 'vendaId', 'validadeDias'] as const;
 const CAMPOS_CANCELAR = ['action', 'vendaId'] as const;
-const CAMPOS_ASSINATURA = ['action', 'vendaId'] as const;
+const CAMPOS_ASSINATURA = ['action', 'vendaId', 'versao'] as const;
 const CAMPOS_CONSULTAR = ['action', 'chaveIdempotencia', 'lancamentoId'] as const;
 
 /**
@@ -178,7 +178,7 @@ async function consultarEnvio(req: any, res: any) {
 }
 
 /** Novo link: a RPC trava a venda, recusa venda encerrada e troca o convite aberto. */
-async function gerarNovoLink(req: any, res: any) {
+export async function gerarNovoLink(req: any, res: any) {
   const b = req.body || {};
   if (!somenteCampos(b, CAMPOS_LINK)) return res.status(400).json({ success: false, error: 'Campo não permitido.' });
   if (!ehUuid(b.vendaId)) return res.status(400).json({ success: false, error: 'Venda inválida.' });
@@ -212,7 +212,8 @@ async function assinatura(req: any, res: any, acao: string) {
       if (!p.encontrada) return res.status(404).json({ success: false, error: 'Venda não encontrada.' });
       return res.status(200).json({ success: true, ...p });
     }
-    const r = acao === 'liberar_assinatura' ? await liberarAssinatura(b.vendaId) : await aprovarAssinatura(b.vendaId, 'painel', req);
+    if (acao === 'aprovar_assinatura' && typeof b.versao !== 'string') return res.status(400).json({ success: false, error: 'Atualize a página e veja a prévia de novo antes de enviar.' });
+    const r = acao === 'liberar_assinatura' ? await liberarAssinatura(b.vendaId) : await aprovarAssinatura(b.vendaId, 'painel', req, b.versao);
     return res.status(r.status).json(r.corpo);
   } catch (e) {
     const diagnostico = logErro('assinatura aprovar', e);

@@ -308,6 +308,31 @@ function totals(){
  $('sum').value=error?'Revisar parcelas':used?money(sum):'—'
 }
 form.addEventListener('input',totals);
+// Regime de comunhão: um só por pessoa.
+form.addEventListener('change',e=>{const el=e.target;if(el.checked&&/\.regime$/.test(el.name))for(const x of form.querySelectorAll('[name="'+el.name+'"]'))if(x!==el)x.checked=false});
+// Rascunho do cliente: fica só nesta aba (sessionStorage), para a página recarregada não apagar o que ele
+// digitou, e some no envio ou quando a aba fecha. Vale para o convite da mesma pessoa e unidade.
+const RASCUNHO='areias-rascunho';
+let donoRascunho='',esperaRascunho=0;
+const camposDoCliente=()=>{const o={};for(const el of form.querySelectorAll('input[name],textarea[name]')){
+ if(['empreendimento','imob'].includes(el.name)||/^r\d+c\d$|^(dia|obs)$/.test(el.name)||!el.name)continue;
+ if(['checkbox','radio'].includes(el.type)){if(el.checked)o[el.name]=o[el.name]?o[el.name]+'|'+el.value:el.value;else o[el.name]??=''}else o[el.name]=el.value}return o};
+function guardarRascunho(){clearTimeout(esperaRascunho);if(!donoRascunho)return;try{sessionStorage.setItem(RASCUNHO,JSON.stringify({dono:donoRascunho,campos:camposDoCliente()}))}catch{}}
+function abrirRascunho(dono){
+ let voltou=false;
+ try{const s=JSON.parse(sessionStorage.getItem(RASCUNHO)||'null');
+  if(s?.dono===dono&&s.campos)for(const el of form.querySelectorAll('input[name],textarea[name]')){const val=s.campos[el.name];
+   if(typeof val!=='string'||el.readOnly)continue;
+   if(['checkbox','radio'].includes(el.type))el.checked=val.split('|').includes(el.value);else el.value=val;voltou=true}
+ }catch{}
+ donoRascunho=dono;return voltou
+}
+function apagarRascunho(){clearTimeout(esperaRascunho);donoRascunho='';try{sessionStorage.removeItem(RASCUNHO)}catch{}}
+for(const tipo of ['input','change'])form.addEventListener(tipo,()=>{clearTimeout(esperaRascunho);esperaRascunho=setTimeout(guardarRascunho,300)});
+addEventListener('pagehide',guardarRascunho);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')guardarRascunho()});
+addEventListener('beforeunload',e=>{if(donoRascunho&&mexeu){guardarRascunho();e.preventDefault();e.returnValue=''}});
+let mexeu=false;form.addEventListener('input',()=>{mexeu=true});
 function saudar(){
  const nome=(field('titular.nome').value||'').trim().split(/\s+/)[0];
  if(!nome)return;
@@ -379,7 +404,9 @@ function aplicarConvite(dados){
  puxar();saudar();
  const a=dados?.acesso;
  access=a&&/^[\w-]{43}$/.test(a.token)&&/^\d{8}$/.test(a.codigo)?{token:a.token,codigo:a.codigo}:null;
- if(access){abrirPortao();$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true}
+ if(access){abrirPortao();$('access').hidden=true;$('guide').textContent='Convite validado. Confira os dados da proposta antes de enviar.';if(field('unidade').value)field('unidade').readOnly=true;
+  const dono=[(dados.campos?.['titular.nome']||'').trim().split(/\s+/)[0].toLowerCase(),dados.campos?.unidade||''].join('|');
+  if(abrirRascunho(dono)){puxar();saudar();$('guide').textContent='Recuperamos o que você já tinha preenchido nesta aba. Confira e toque em Enviar no final.'}}
 }
 // Convite do Areias aberto na mesma aba (o link leva o código): a página do convite deixou os dados nesta aba.
 // Vale mesmo com window.opener (alguns apps abrem o link assim); o caminho antigo por postMessage continua.
@@ -421,7 +448,7 @@ function vazioCampo(nome){
 }
 const casal=()=>/casad|uni[aã]o/i.test(field('titular.estado').value);
 // O 2º proponente assina junto: obrigatório se casado(a)/união estável ou se alguém começou a preenchê-lo.
-const temSegundo=()=>casal()||['nome','cpf','rg','nascimento','whatsapp','email'].some(c=>!vazioCampo('conjuge.'+c));
+const temSegundo=()=>casal()||[...new Set([...form.querySelectorAll('[name^="conjuge."]')].map(el=>el.name))].some(n=>!vazioCampo(n));
 function pendencias(){
  const f=[];const add=(name,rotulo)=>f.push({name,rotulo});
  if(vazioCampo('unidade'))add('unidade','unidade');
@@ -444,18 +471,22 @@ function dataReal(v){
  const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
  return d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3]?d:null
 }
+// Sem 55 e sem zero na frente, como em lib/shared/celular.ts.
+function celularOk(v){let d=String(v||'').replace(/\D/g,'');if(d.startsWith('55')&&d.length>=12)d=d.slice(2);return /^[1-9]\d9\d{8}$/.test(d.replace(/^0+/,''))}
 function idade(n,em){let a=em.getUTCFullYear()-n.getUTCFullYear();if(em.getUTCMonth()<n.getUTCMonth()||(em.getUTCMonth()===n.getUTCMonth()&&em.getUTCDate()<n.getUTCDate()))a--;return a}
 function conferencia(){
  const p=[],add=(name,rotulo)=>p.push({name,rotulo}),v=k=>(field(k)?.value||'').trim();
- const hoje=new Date(),base=dataReal(v('data'))||new Date(Date.UTC(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()));
+ const agora=new Date(),hoje=new Date(Date.UTC(agora.getFullYear(),agora.getMonth(),agora.getDate())),proposta=dataReal(v('data')),base=proposta||hoje;
+ if(v('data')&&(!proposta||Math.abs(proposta-hoje)>366*864e5))add('data','Data da proposta: confira o ano');
  const pessoas=[['titular','1º proponente']].concat(temSegundo()?[['conjuge','2º proponente']]:[]);
  for(const [pre,rot] of pessoas){
+  const nome=v(pre+'.nome');if(nome&&nome.split(/\s+/).length<2)add(pre+'.nome',rot+': escreva o nome completo, com sobrenome, como no documento');
   const cpf=v(pre+'.cpf');if(cpf&&!cpfOk(cpf))add(pre+'.cpf',rot+': CPF inválido, confira os dígitos');
   const nasc=v(pre+'.nascimento');
   if(nasc){const d=dataReal(nasc);
    if(!d)add(pre+'.nascimento',rot+': data de nascimento inválida');
    else{const a=idade(d,base);if(a<18)add(pre+'.nascimento',rot+': a data de nascimento indica menos de 18 anos');else if(a>110)add(pre+'.nascimento',rot+': confira o ano de nascimento')}}
-  const cel=v(pre+'.whatsapp');if(cel&&!/^\d{10,13}$/.test(cel.replace(/\D/g,'')))add(pre+'.whatsapp',rot+': celular com DDD inválido');
+  const cel=v(pre+'.whatsapp');if(cel&&!celularOk(cel))add(pre+'.whatsapp',rot+': celular com DDD e 9 na frente, por exemplo (73) 98888-0001');
   const email=v(pre+'.email');if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add(pre+'.email',rot+': e-mail inválido');
   const cep=v(pre+'.cep');if(cep&&cep.replace(/\D/g,'').length!==8)add(pre+'.cep',rot+': CEP deve ter 8 dígitos');
   const renda=v(pre+'.renda').replace(/^R\$\s*/i,'');
@@ -528,7 +559,7 @@ $('send').onclick=async()=>{
  const fail=(name,message)=>{msg.textContent=message;const el=noVisivel(field(name));el.focus();el.setCustomValidity(message);el.reportValidity();el.setCustomValidity('')};
  if(field('titular.nome').value.trim().length<2)return fail('titular.nome','Informe o nome completo.');
  if(field('titular.cpf').value.replace(/\D/g,'').length!==11)return fail('titular.cpf','Confira os 11 dígitos do CPF.');
- if(!/^\d{10,13}$/.test(field('titular.whatsapp').value.replace(/\D/g,'')))return fail('titular.whatsapp','Informe o celular com DDD.');
+ if(!celularOk(field('titular.whatsapp').value))return fail('titular.whatsapp','Informe o celular com DDD.');
  let auth=access;
  if(!auth){
   try{
@@ -556,8 +587,13 @@ $('send').onclick=async()=>{
   if(!r.ok||result.success!==true){
    if(result.code==='dados_incompletos'&&Array.isArray(result.faltam)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.faltam);return}
    if(result.code==='dados_incoerentes'&&Array.isArray(result.pontos)){locked.forEach(el=>el.disabled=false);$('send').disabled=false;avisarPendencias(result.pontos.map(x=>x&&x.campo&&field(x.campo)?{name:x.campo,rotulo:String(x.texto||'')}:String(x?.texto||'')),'corrigir');return}
+   if(result.code==='convite_indisponivel'){
+    // Link vencido ou trocado no meio do preenchimento: aceita o link novo aqui mesmo, sem perder a ficha.
+    access=null;$('link').value=$('code').value='';$('access').hidden=false;
+    msg.textContent='Este link não vale mais. Peça um novo à Sonho & Mar, cole abaixo e toque em Enviar de novo. O que você preencheu continua aqui.';
+    $('access').scrollIntoView({block:'center'});return}
    msg.textContent=result.error||'Envio não confirmado. Confira os dados.';return}
-  access=null;$('link').value=$('code').value='';try{sessionStorage.removeItem('areias-convite')}catch{}freeze();document.body.classList.remove('sem-envio');$('ajuda').hidden=true;
+  access=null;$('link').value=$('code').value='';try{sessionStorage.removeItem('areias-convite')}catch{}apagarRascunho();freeze();document.body.classList.remove('sem-envio');$('ajuda').hidden=true;
   msg.textContent=$('notice').textContent='Ficha recebida pela Sonho & Mar. Baixe agora sua cópia em PDF, no botão abaixo. A proposta ainda passará por análise.';
  }catch{msg.textContent='Não foi possível confirmar o envio. Mantenha a aba aberta e tente novamente.'}
  finally{if(!$('delivery').hidden){locked.forEach(el=>el.disabled=false);$('send').disabled=false}}

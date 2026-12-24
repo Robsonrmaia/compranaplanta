@@ -12,7 +12,11 @@ const pessoas = 'nome escolaridade estado nacionalidade naturalidade nascimento 
 const campos = ['token','codigo','confirmacao','unidade','torre','gerente','corretor','hora','meio','destino','extrahora','extrameio','extradestino','obs','dia','local','data',
   ...['titular.', 'conjuge.'].flatMap(p=>pessoas.map(c=>p+c)),
   ...Array.from({length:12},(_,i)=>[1,2,4].map(j=>'r'+i+'c'+j)).flat()];
-const INDISPONIVEL = { success:false, error:'Confira seu convite, código e unidade. Se já enviou, consulte a equipe.' };
+const INDISPONIVEL = { success:false, code:'convite_indisponivel', error:'Confira seu convite, código e unidade. Se já enviou, consulte a equipe.' };
+function bloqueado(res: any, retryAfter: number) {
+  res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
+  return res.status(429).json({ success: false, error: `Muitas tentativas. Seus dados continuam na tela: tente de novo em ${Math.max(1, Math.ceil(retryAfter / 60))} minutos.` });
+}
 async function handler(req: any, res: any) {
   const { token, codigo } = req.body;
   if (!tokenComFormatoValido(token) || !codigoValido(codigo)) return res.status(404).json(INDISPONIVEL);
@@ -21,14 +25,7 @@ async function handler(req: any, res: any) {
     const store = obterLimiteStore();
     const r = REGRAS_CONVITE.porIp;
     const consumo = await store.consumir(chaveIp('convite', req), r.limite, r.janelaSeg, r.bloqueioSeg, r.bloqueioMaxSeg);
-    // O teto por convite permanece mesmo se o endereço de origem mudar.
-    const limite = consumo.permitido
-      ? await store.consumir('cnp:codigo:' + hashToken(token), 5, 900, 900, 14400)
-      : consumo;
-    if (!limite.permitido) {
-      res.setHeader('Retry-After', String(Math.max(1, limite.retryAfter)));
-      return res.status(429).json({ success: false, error: 'Muitas tentativas. Aguarde alguns minutos.' });
-    }
+    if (!consumo.permitido) return bloqueado(res, consumo.retryAfter);
   } catch (e) {
     const diagnostico = logErro('convite limitador', e);
     return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.', diagnostico });
@@ -53,6 +50,15 @@ async function handler(req: any, res: any) {
   if (pontos.length) {
     return res.status(400).json({success:false,code:'dados_incoerentes',pontos,
       error:'Antes de enviar, corrija: '+pontos.slice(0,4).map(x=>x.texto).join('; ')+(pontos.length>4?' e mais '+(pontos.length-4)+'.':'.')});
+  }
+  // Só conta no teto do convite o envio completo: corrigir um campo e tentar de novo não bloqueia o cliente.
+  // O teto permanece mesmo se o endereço de origem mudar.
+  try {
+    const limite = await obterLimiteStore().consumir('cnp:codigo:' + hashToken(token), 5, 900, 900, 14400);
+    if (!limite.permitido) return bloqueado(res, limite.retryAfter);
+  } catch (e) {
+    const diagnostico = logErro('convite limitador', e);
+    return res.status(503).json({ success: false, error: 'Convite indisponível no momento. Tente novamente em instantes.', diagnostico });
   }
   const {data,error}=await getServerSupabase().rpc('compra_receber_areias',{p_hash:hash,p_ficha:ficha});
   if(error) return res.status(503).json({success:false,error:'Não foi possível confirmar o recebimento. Tente novamente.'});

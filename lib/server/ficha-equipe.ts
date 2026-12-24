@@ -7,20 +7,12 @@ import { getServerSupabase } from './supabase.js';
 import { pendenciasAreias, temSegundo } from './areias-obrigatorios.js';
 import { conferenciaAreias, dataReal } from './areias-conferencia.js';
 import { OPCOES } from './ajuda.js';
-import { pdfAreias } from './areias-pdf.js';
+import { CAMPOS, GERAIS, geraisEmBranco, naoCabem, opcionaisEmBranco, rotulo, visivel } from './areias-campos.js';
 import { semValores } from './areias-valores.js';
 import { soDigitos } from '../shared/cpf.js';
 import { lerVenda, type Resultado } from './assinatura.js';
 
 export const REGIMES = ['Comunhão parcial de bens', 'Comunhão universal de bens', 'Separação total de bens', 'União estável'];
-const PESSOA = ('nome escolaridade estado nacionalidade naturalidade nascimento regime rg orgaoEmissor cpf profissao renda empresa '
-  + 'admissao banco ag conta logradouro numero complemento bairro cep cidade telefone whatsapp email').split(' ');
-/** Dados gerais, fora das pessoas e dos valores. Aparecem no resumo, menos os "especificar" (podem ter endereço ou telefone). */
-export const GERAIS: Record<string, string> = { torre: 'torre', gerente: 'gerente', corretor: 'corretor',
-  hora: 'melhor horário de contato', meio: 'melhor meio de contato', destino: 'endereço de correspondência',
-  extrahora: 'horário (especificar)', extrameio: 'meio de contato (especificar)', extradestino: 'correspondência (especificar)',
-  local: 'local', data: 'data da proposta' };
-const CAMPOS = new Set(['unidade', ...Object.keys(GERAIS), ...['titular.', 'conjuge.'].flatMap(p => PESSOA.map(c => p + c))]);
 export const CONFIRMAM = new Set(['gisele', 'robson']);
 
 const semAcento = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -33,24 +25,6 @@ function dataIso(v: string) {
 }
 
 export const ehFichaAreias = (nome: unknown) => ['residencial areias do sul', 'areias do sul'].includes(semAcento(String(nome ?? '')));
-/** Texto de um dado geral para mostrar: opções separadas por vírgula, data em DD/MM/AAAA e nada dos campos livres. */
-export const visivel = (k: string, v: string) => (k.startsWith('extra') ? 'preenchido' : k === 'data' ? v.split('-').reverse().join('/') : v.replaceAll('|', ', '));
-export const rotulo = (k: string) => GERAIS[k] ?? (k === 'unidade' ? k : (k.startsWith('titular.') ? '1º proponente: ' : '2º proponente: ') + k.split('.')[1]);
-/** Campos cujo texto não entra na linha do formulário original. Só os nomes: o texto não volta na resposta. */
-export function naoCabem(f: Record<string, string>): string[] {
-  if (!('problemas' in pdfAreias(f))) return [];
-  const ruins = Object.keys(f).filter(k => CAMPOS.has(k) && 'problemas' in pdfAreias({ [k]: f[k] })).map(rotulo);
-  // Endereço e complemento dividem a mesma linha: podem caber sozinhos e não caber juntos.
-  for (const p of ['titular.', 'conjuge.']) {
-    const [l, c] = [p + 'logradouro', p + 'complemento'];
-    if (f[l] && f[c] && !ruins.includes(rotulo(l)) && !ruins.includes(rotulo(c)) && 'problemas' in pdfAreias({ [l]: f[l], [c]: f[c] })) ruins.push(rotulo(l) + ' com complemento');
-  }
-  return ruins.length ? ruins : ['ficha'];
-}
-/** Dados gerais sem preencher, para a equipe não descobrir a falta só no PDF. */
-export const geraisEmBranco = (f: Record<string, unknown>) =>
-  Object.entries(GERAIS).filter(([k]) => !k.startsWith('extra') && !String(f[k] ?? '').trim() && !String(f['extra' + k] ?? '').trim()).map(([, r]) => r);
-
 // Como as pessoas escrevem as opções da parte 03, além do texto exato do formulário.
 const APELIDOS: Record<string, Record<string, string>> = {
   hora: { comercial: 'Horário comercial' },
@@ -134,10 +108,14 @@ export async function fichaPelaEquipe(vendaId: string, texto: unknown, por: stri
     return { status: 409, corpo: { success: false, code: 'cliente_diferente', error: 'O nome da ficha não é o do cliente desta venda. Confira se é a venda certa.' } };
   }
   const faltam = pendenciasAreias(ficha, { semValores: true });
-  const pontos = [...conferenciaAreias(ficha).map(p => p.texto), ...naoCabem(ficha).map(x => x + ': o texto não cabe no formulário, abrevie')];
+  const pontos = [...conferenciaAreias(ficha).map(p => p.texto), ...naoCabem(ficha)];
   const pronta = !faltam.length && !pontos.length;
   const resumo = resumoFicha(ficha);
-  if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, pronta, faltam, pontos, naoLidos: lida.naoLidos, resumo } };
+  // A unidade é a da venda. Se o papel mostra outra, pode ser o print errado: quem confirma precisa saber.
+  const numero = (x: unknown) => /\d+/.exec(String(x ?? ''))?.[0];
+  const avisos = v.unidade_rotulo && numero(lida.ficha.unidade) && numero(lida.ficha.unidade) !== numero(v.unidade_rotulo)
+    ? [`O print mostra a unidade ${lida.ficha.unidade.slice(0, 30)}, mas a venda é da ${v.unidade_rotulo}. Confira se é a ficha certa.`] : [];
+  if (apenasConferir) return { status: 200, corpo: { success: true, gravado: false, pronta, faltam, pontos, naoLidos: lida.naoLidos, avisos, opcionaisEmBranco: opcionaisEmBranco(ficha), resumo } };
   if (!pronta) return { status: 400, corpo: { success: false, code: 'ficha_incompleta', faltam, pontos, error: 'A ficha ainda não pode ser gravada: complete ou corrija os pontos.' } };
   const agora = new Date().toISOString();
   const { data, error } = await getServerSupabase().from('compra_vendas')
